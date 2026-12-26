@@ -44,14 +44,26 @@ export async function beginDeviceAuthorization(clientId: string) {
   };
   if (!response.ok || !result.device_code || !result.user_code)
     throw Error(result.error_description || result.error || `OAuth: HTTP ${response.status}`);
-  if (result.verification_url !== authOrigin + "/device")
+  let verificationUrl: URL;
+  try {
+    verificationUrl = new URL(result.verification_url || "");
+  } catch {
+    throw Error("Яндекс вернул некорректный адрес авторизации");
+  }
+  if (
+    verificationUrl.protocol !== "https:" ||
+    !["oauth.yandex.ru", "oauth.yandex.com"].includes(
+      verificationUrl.hostname,
+    ) ||
+    verificationUrl.pathname.replace(/\/+$/, "") !== "/device"
+  )
     throw Error("Яндекс вернул неизвестный адрес авторизации");
   return {
     clientId: trimmedId,
     authorization: {
       deviceCode: result.device_code,
       userCode: result.user_code,
-      verificationUrl: result.verification_url,
+      verificationUrl: verificationUrl.href,
       interval: Math.max(1, result.interval || 5),
       expiresAt: Date.now() + (result.expires_in || 300) * 1000,
     } satisfies DeviceAuthorization,
