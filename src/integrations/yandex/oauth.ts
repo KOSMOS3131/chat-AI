@@ -1,3 +1,4 @@
+import { platformStorage, requestOrigins, platformFetch } from "../../platform";
 import { origin } from "./index";
 const authOrigin = "https://oauth.yandex.ru";
 export const yandexClientId = "9a57320cc32042b0b2268dc6bbddd0f9";
@@ -9,16 +10,14 @@ const base64url = (value: Uint8Array) =>
 type Pending = { clientId: string; verifier: string; url: string };
 export async function pendingOAuthUrl(accountId: string): Promise<string> {
   const slot = "pkce:" + accountId;
-  const pending = (await chrome.storage.session.get(slot))[slot] as
+  const pending = (await platformStorage.session.get(slot))[slot] as
     Pending | undefined;
   return pending?.url || "";
 }
 export async function beginOAuth(accountId: string, clientId: string) {
   if (!clientId.trim()) throw Error("Введите ClientID вашего приложения");
   if (
-    !(await chrome.permissions.request({
-      origins: [authOrigin + "/*", origin + "/*"],
-    }))
+    !(await requestOrigins([authOrigin + "/*", origin + "/*"]))
   )
     throw Error("Разрешение не предоставлено");
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -37,7 +36,7 @@ export async function beginOAuth(accountId: string, clientId: string) {
     code_challenge_method: "S256",
   });
   const url = authOrigin + "/authorize?" + params;
-  await chrome.storage.session.set({
+  await platformStorage.session.set({
     ["pkce:" + accountId]: {
       clientId: clientId.trim(),
       verifier,
@@ -48,11 +47,11 @@ export async function beginOAuth(accountId: string, clientId: string) {
 }
 export async function finishOAuth(accountId: string, code: string) {
   const slot = "pkce:" + accountId;
-  const pending = (await chrome.storage.session.get(slot))[slot] as
+  const pending = (await platformStorage.session.get(slot))[slot] as
     Pending | undefined;
   if (!pending) throw Error("Начните авторизацию заново");
   if (!code.trim()) throw Error("Введите код подтверждения от Яндекса");
-  const response = await fetch(authOrigin + "/token", {
+  const response = await platformFetch(authOrigin + "/token", {
     method: "POST",
     credentials: "omit",
     redirect: "error",
@@ -78,7 +77,7 @@ export async function finishOAuth(accountId: string, code: string) {
         `OAuth: HTTP ${response.status}`,
     );
   if (!result.access_token) throw Error("Токен не получен");
-  await chrome.storage.session.remove(slot);
+  await platformStorage.session.remove(slot);
   return {
     token: result.access_token,
     expires: result.expires_in ? Date.now() + result.expires_in * 1000 : 0,

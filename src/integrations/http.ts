@@ -1,3 +1,4 @@
+import { platformFetch } from "../platform";
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -13,7 +14,7 @@ export async function request<T>(
   init: RequestInit = {},
   timeout = 30,
 ): Promise<T> {
-  const response = await fetch(url, {
+  const response = await platformFetch(url, {
     ...init,
     redirect: "error",
     credentials: "omit",

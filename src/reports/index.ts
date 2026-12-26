@@ -1,4 +1,7 @@
 import type { Message, Card } from "../types";
+import { desktop } from "../platform";
+import { save } from "@tauri-apps/plugin-dialog";
+import { writeTextFile } from "@tauri-apps/plugin-fs";
 export function report(
   messages: Message[],
   cards: Card[],
@@ -69,7 +72,12 @@ export function markdown(rows: string[][]) {
     )
     .join("\n");
 }
-export function download(name: string, data: string) {
+export async function download(name: string, data: string) {
+  if (desktop) {
+    const path = await save({ defaultPath: name });
+    if (path) await writeTextFile(path, data);
+    return;
+  }
   const url = URL.createObjectURL(
     new Blob([data], { type: "text/plain;charset=utf-8" }),
   );

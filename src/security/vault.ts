@@ -1,3 +1,4 @@
+import { platformStorage } from "../platform";
 import type { SecretKind } from "./index";
 import { secret, setSecret, clearSecrets, yandexAuthorization } from "./index";
 const prefix = (id: string) => "vault:" + id;
@@ -27,7 +28,7 @@ export async function saveVault(id: string, password: string) {
   const data: Partial<
     Record<SecretKind | "aiOrigin" | "yandexExpiry", string>
   > = {};
-  const origin = (await chrome.storage.session.get("ai-origin:" + id))[
+  const origin = (await platformStorage.session.get("ai-origin:" + id))[
     "ai-origin:" + id
   ];
   if (typeof origin === "string") data.aiOrigin = origin;
@@ -45,7 +46,7 @@ export async function saveVault(id: string, password: string) {
     key,
     new TextEncoder().encode(JSON.stringify(data)),
   );
-  await chrome.storage.local.set({
+  await platformStorage.local.set({
     [prefix(id)]: {
       salt: encode(salt),
       iv: encode(iv),
@@ -54,7 +55,7 @@ export async function saveVault(id: string, password: string) {
   });
 }
 export async function unlockVault(id: string, password: string) {
-  const entry = (await chrome.storage.local.get(prefix(id)))[prefix(id)] as
+  const entry = (await platformStorage.local.get(prefix(id)))[prefix(id)] as
     | { salt: string; iv: string; cipher: string; excluded?: SecretKind[] }
     | undefined;
   if (!entry) throw Error("Хранилище не найдено");
@@ -73,7 +74,7 @@ export async function unlockVault(id: string, password: string) {
       Record<SecretKind | "aiOrigin" | "yandexExpiry", string>
     >;
     if (data.aiOrigin)
-      await chrome.storage.session.set({ ["ai-origin:" + id]: data.aiOrigin });
+      await platformStorage.session.set({ ["ai-origin:" + id]: data.aiOrigin });
     for (const k of kinds) {
       if (data[k] && !entry.excluded?.includes(k))
         await setSecret(
@@ -88,11 +89,11 @@ export async function unlockVault(id: string, password: string) {
   }
 }
 export async function excludeVaultSecret(id: string, kind: SecretKind) {
-  const entry = (await chrome.storage.local.get(prefix(id)))[prefix(id)] as
+  const entry = (await platformStorage.local.get(prefix(id)))[prefix(id)] as
     | { salt: string; iv: string; cipher: string; excluded?: SecretKind[] }
     | undefined;
   if (entry)
-    await chrome.storage.local.set({
+    await platformStorage.local.set({
       [prefix(id)]: {
         ...entry,
         excluded: [...new Set([...(entry.excluded || []), kind])],
@@ -100,6 +101,6 @@ export async function excludeVaultSecret(id: string, kind: SecretKind) {
     });
 }
 export async function deleteVault(id: string) {
-  await chrome.storage.local.remove(prefix(id));
+  await platformStorage.local.remove(prefix(id));
   await clearSecrets(id);
 }

@@ -1,6 +1,6 @@
 {
   "name": "ai-chat-manager",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,9 +8,22 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run --exclude tests/e2e/**",
     "e2e": "playwright test",
-    "format": "prettier --write src tests *.ts *.json *.html *.md docs"
+    "format": "prettier --write src tests *.ts *.json *.html *.md docs",
+    "tauri": "tauri",
+    "dev:desktop": "vite --config vite.desktop.config.ts",
+    "build:desktop": "tsc --noEmit && vite build --config vite.desktop.config.ts",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build"
   },
   "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
+    "@tauri-apps/plugin-http": "^2.10.0",
+    "@tauri-apps/plugin-notification": "^2.8.1",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "lucide-react": "^1.96.0",
@@ -21,6 +34,7 @@
   "devDependencies": {
     "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/chrome": "^0.3.10",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",

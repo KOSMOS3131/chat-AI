@@ -7,6 +7,7 @@ import { notify, badge } from "../notifications";
 import { classify } from "./classify";
 import type { Account, Chat } from "../types";
 const active = new Map<string, Promise<void>>();
+let paused = false;
 async function service(
   a: Account,
   name: string,
@@ -181,7 +182,7 @@ async function syncUnread(a: Account, c: Chat, t: string) {
     });
 }
 export function sync(a: Account, force = false): Promise<void> {
-  if (a.demo) return Promise.resolve();
+  if (a.demo || paused) return Promise.resolve();
   const pending = active.get(a.id);
   if (pending) return pending;
   const job = runSync(a, force).finally(() => active.delete(a.id));
@@ -190,6 +191,13 @@ export function sync(a: Account, force = false): Promise<void> {
 }
 export async function awaitSync(id: string) {
   await active.get(id);
+}
+export async function pauseMonitoring() {
+  paused = true;
+  await Promise.allSettled(active.values());
+}
+export function resumeMonitoring() {
+  paused = false;
 }
 async function runSync(a: Account, force: boolean) {
   const current = await db.accounts.get(a.id);

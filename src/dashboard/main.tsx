@@ -65,9 +65,13 @@ import { answer } from "../ai";
 import { report, csv, markdown, download } from "../reports";
 import { badge } from "../notifications";
 import { hasDirectMention } from "../monitoring/classify";
+import { desktop, platformStorage, openExternal, confirmAction } from "../platform";
+import { useDesktopUpdates } from "../platform/updates";
+import { sync as syncAccount, awaitSync, tick } from "../monitoring/sync";
 import "./style.css";
 const mode = document.body.dataset.mode || "index";
 const extension = !!globalThis.chrome?.runtime?.id;
+const installed = desktop || extension;
 const sections = [
   ["home", "Главная", House],
   ["mentions", "Мои упоминания", AtSign],
@@ -111,6 +115,7 @@ function App() {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const desktopUpdate = useDesktopUpdates(busy);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateMessage, setUpdateMessage] = useState("");
   const [updateRelease, setUpdateRelease] = useState<{
@@ -120,7 +125,7 @@ function App() {
   const [nav, setNav] = useState(false);
   const loadedAccounts = useLiveQuery(() => db.accounts.toArray(), []);
   const accounts = loadedAccounts || [];
-  const demoAvailable = !extension || accounts.some(
+  const demoAvailable = !installed || accounts.some(
     (account) => !account.demo && account.yandex && account.kaiten && account.setupCompleted !== false,
   );
   const availableAccounts = demoAvailable
@@ -182,7 +187,7 @@ function App() {
   const [windowId, setWindowId] = useState<number>();
   const [setupOpen, setSetupOpen] = useState(false);
   const [manualSetupStep, setSetupStep] = useState(0);
-  const setupRequired = extension && (
+  const setupRequired = installed && (
     !a || (!a.demo && (!a.yandex || !a.kaiten || a.setupCompleted === false))
   );
   const setupInTab = mode === "popup" || mode === "sidepanel";
@@ -324,7 +329,7 @@ function App() {
         <input
           type="checkbox"
           checked={rememberAuthorization}
-          disabled={!extension || !a || a.demo || busy}
+          disabled={!installed || !a || a.demo || busy}
           onChange={(e) => {
             const enabled = e.target.checked;
             void run(() => setRememberAuthorization(id, enabled));
@@ -360,7 +365,10 @@ function App() {
     const url = a && kaiten.cardUrl(a, card, boards.find((board) => board.id === card.boardId));
     return (
       url && (
-        <a className="task-link" href={url} target="_blank" rel="noopener noreferrer">
+        <a className="task-link" href={url} target="_blank" rel="noopener noreferrer" onClick={desktop ? (event) => {
+          event.preventDefault();
+          void openExternal(url);
+        } : undefined}>
           Открыть в Kaiten <ExternalLink size={12} />
         </a>
       )
@@ -419,13 +427,16 @@ function App() {
   const sync = () =>
     run(async () => {
       if (!a || a.demo) return;
-      if (!extension)
-        throw Error("Синхронизация доступна в установленном расширении");
-      const response = await chrome.runtime.sendMessage({
-        type: "sync",
-        accountId: id,
-      });
-      if (!response?.ok) throw Error("Синхронизация не завершена");
+      if (!installed)
+        throw Error("Синхронизация доступна в установленном приложении");
+      if (desktop) await syncAccount(a, true);
+      else {
+        const response = await chrome.runtime.sendMessage({
+          type: "sync",
+          accountId: id,
+        });
+        if (!response?.ok) throw Error("Синхронизация не завершена");
+      }
       const errors = (
         await db.cursors.where("accountId").equals(id).toArray()
       ).filter((c) => c.error);
@@ -553,7 +564,7 @@ function App() {
           <YandexAuthorization
             key={id}
             accountId={id}
-            disabled={a.demo || busy || !extension}
+            disabled={a.demo || busy || !installed}
             onAuthorized={async (token, expires) => {
               await connectYandex(token, true, expires);
               setSetupStep(1);
@@ -901,6 +912,14 @@ function App() {
                   {status}
                 </div>
               )}
+              {desktop && desktopUpdate.ready && page !== "settings" && (
+                <div role="status" className="status">
+                  {desktopUpdate.message}{" "}
+                  <button disabled={busy || desktopUpdate.working} onClick={() => void desktopUpdate.install(true)}>
+                    Установить и перезапустить
+                  </button>
+                </div>
+              )}
               {page === "home" && (
                 <>
                   <div className="metrics">
@@ -1090,7 +1109,7 @@ function App() {
                   </p>
                   <button
                     className="primary"
-                    disabled={a.demo || !extension}
+                    disabled={a.demo || !installed}
                     onClick={() => {
                       setSetupStep(0);
                       setSetupOpen(true);
@@ -1145,13 +1164,17 @@ function App() {
                           href="https://yandex.ru/dev/yandex-360/telemost/ru/access"
                           target="_blank"
                           rel="noreferrer"
+                          onClick={desktop ? (event) => {
+                            event.preventDefault();
+                            void openExternal(event.currentTarget.href);
+                          } : undefined}
                         >
                           Как получить токен ↗
                         </a>
                         <YandexAuthorization
                           key={id}
                           accountId={id}
-                          disabled={a.demo || busy || !extension}
+                          disabled={a.demo || busy || !installed}
                           onAuthorized={(token, expires) =>
                             connectYandex(token, true, expires)
                           }
@@ -1368,7 +1391,7 @@ function App() {
                         run(async () => {
                           await grant(a.ai.endpoint);
                           await setSecret(id, "ai", t);
-                          await chrome.storage.session.set({
+                          await platformStorage.session.set({
                             ["ai-origin:" + id]: new URL(a.ai.endpoint).origin,
                           });
                         })
@@ -1510,18 +1533,19 @@ function App() {
                           !a.automation?.columnId
                         }
                         checked={!!a.automation?.enabled}
-                        onChange={(e) => {
+                        onChange={async (e) => {
+                          const checked = e.target.checked;
                           if (
                             a.automation &&
-                            (!e.target.checked ||
-                              confirm(
+                            (!checked ||
+                              await confirmAction(
                                 "Разрешить автоматически создавать карточки для новых прямых поручений в выбранной колонке Kaiten?",
                               ))
                           )
                             void save({
                               automation: {
                                 ...a.automation,
-                                enabled: e.target.checked,
+                                enabled: checked,
                                 after: Date.now(),
                               },
                             });
@@ -1613,7 +1637,7 @@ function App() {
                     <button
                       onClick={() =>
                         run(async () => {
-                          if (extension) await deleteVault(id);
+                          if (installed) await deleteVault(id);
                           await save({
                             yandex: false,
                             kaiten: "",
@@ -1627,8 +1651,8 @@ function App() {
                     </button>
                     <button
                       className="danger"
-                      onClick={() => {
-                        if (confirm("Удалить все данные этого аккаунта?"))
+                      onClick={async () => {
+                        if (await confirmAction("Удалить все данные этого аккаунта?"))
                           void run(async () => {
                             if (extension) {
                               const response = await chrome.runtime.sendMessage(
@@ -1636,6 +1660,11 @@ function App() {
                               );
                               if (!response?.ok)
                                 throw Error("Удаление не завершено");
+                            } else if (desktop) {
+                              await db.accounts.update(id, { enabled: false });
+                              await awaitSync(id);
+                              await deleteVault(id);
+                              await removeAccount(id);
                             } else await removeAccount(id);
                             switchAccount("");
                           });
@@ -1649,13 +1678,13 @@ function App() {
                     {rememberAuthorizationControl}
                     <p>Можно также сохранить токены в хранилище с паролем.</p>
                     <VaultForm
-                      disabled={!extension || a.demo || busy}
+                      disabled={!installed || a.demo || busy}
                       onSave={(p) => run(() => saveVault(id, p))}
                       onUnlock={(p) => run(() => unlockVault(id, p))}
                     />
                     <button
                       onClick={() =>
-                        download(
+                        run(() => download(
                           "settings.json",
                           JSON.stringify(
                             {
@@ -1668,7 +1697,7 @@ function App() {
                             null,
                             2,
                           ),
-                        )
+                        ))
                       }
                     >
                       Экспорт безопасных настроек
@@ -1705,7 +1734,28 @@ function App() {
                     </label>
                   </section>
                   <section className="panel form">
-                    <h2>Обновление расширения</h2>
+                    <h2>{desktop ? "Обновление приложения" : "Обновление расширения"}</h2>
+                    {desktop ? (
+                      <>
+                        <p className="muted">Установленная версия: {desktopUpdate.version || "…"}</p>
+                        <button disabled={desktopUpdate.working || desktopUpdate.ready} onClick={() => void desktopUpdate.checkUpdates()}>
+                          <RefreshCw size={16} /> Проверить обновления
+                        </button>
+                        <p role="status">{desktopUpdate.message}</p>
+                        {desktopUpdate.ready && (
+                          <button className="primary" disabled={busy || desktopUpdate.working} onClick={() => void desktopUpdate.install(true)}>
+                            Установить и перезапустить
+                          </button>
+                        )}
+                        {desktopUpdate.notes && (
+                          <details>
+                            <summary>Что нового</summary>
+                            <p style={{ whiteSpace: "pre-wrap" }}>{desktopUpdate.notes}</p>
+                          </details>
+                        )}
+                        <p className="muted">Автоматическая проверка при запуске и каждый час.</p>
+                      </>
+                    ) : (<>
                     <p className="muted">
                       Установленная версия: {extension ? chrome.runtime.getManifest().version : "0.1.0"}
                     </p>
@@ -1725,6 +1775,7 @@ function App() {
                     <p className="muted">
                       После скачивания распакуйте архив и обновите расширение на странице расширений браузера.
                     </p>
+                    </>)}
                   </section>
                 </div>
               )}
@@ -1800,20 +1851,20 @@ function App() {
                   <div className="suggestions">
                     <button
                       onClick={() =>
-                        download(
+                        run(() => download(
                           "report.csv",
                           csv(report(messages, cards, days, reportKind)),
-                        )
+                        ))
                       }
                     >
                       CSV
                     </button>
                     <button
                       onClick={() =>
-                        download(
+                        run(() => download(
                           "report.md",
                           markdown(report(messages, cards, days, reportKind)),
-                        )
+                        ))
                       }
                     >
                       Markdown
@@ -1875,8 +1926,7 @@ function App() {
                     Сообщений: {messages.length} · Карточек: {cards.length}
                   </p>
                   <p>
-                    Manifest V3 ·{" "}
-                    {extension ? "Расширение установлено" : "Предпросмотр"}
+                    {desktop ? "Desktop-приложение" : extension ? "Manifest V3 · Расширение установлено" : "Предпросмотр"}
                   </p>
                   <button
                     onClick={() =>
@@ -2002,8 +2052,8 @@ function App() {
                 </label>
                 <button
                   disabled={!comment.trim() || busy}
-                  onClick={() => {
-                    if (confirm("Добавить комментарий в Kaiten?"))
+                  onClick={async () => {
+                    if (await confirmAction("Добавить комментарий в Kaiten?"))
                       void run(async () => {
                         if (a) {
                           await kaiten.addComment(
@@ -2143,11 +2193,11 @@ function YandexAuthorization({
 }) {
   const [code, setCode] = useState("");
   const [verificationUrl, setVerificationUrl] = useState("");
-  const [restoring, setRestoring] = useState(extension);
+  const [restoring, setRestoring] = useState(installed);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
-    if (!extension) return;
+    if (!installed) return;
     let active = true;
     void pendingOAuthUrl(accountId)
       .then((url) => {
@@ -2214,7 +2264,7 @@ function YandexAuthorization({
           </div>
           <button
             disabled={working}
-            onClick={() => void chrome.tabs.create({ url: verificationUrl })}
+            onClick={() => void openExternal(verificationUrl)}
           >
             Открыть страницу подтверждения
           </button>
@@ -2360,5 +2410,15 @@ function KaitenForm({
       </button>
     </form>
   );
+}
+if (desktop) {
+  let running = false;
+  const monitor = async () => {
+    if (running) return;
+    running = true;
+    try { await tick(); } catch { /* Retry on the next tick. */ } finally { running = false; }
+  };
+  void monitor();
+  window.setInterval(() => void monitor(), 60000);
 }
 createRoot(document.getElementById("root")!).render(<App />);

@@ -4,3 +4,9 @@ dist/
 *.zip
 playwright-report/
 test-results/
+
+dist-desktop/
+src-tauri/target/
+src-tauri/gen/
+*.key
+*.key.pub

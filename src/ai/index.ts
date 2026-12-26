@@ -1,3 +1,4 @@
+import { platformStorage } from "../platform";
 import { db, key } from "../database";
 import { secret, endpoint } from "../security";
 import { request } from "../integrations/http";
@@ -114,7 +115,7 @@ export async function answer(
   const token =
     a.ai.provider === "ollama" ? undefined : await secret(a.id, "ai");
   if (a.ai.provider !== "ollama") {
-    const bound = (await chrome.storage.session.get("ai-origin:" + a.id))[
+    const bound = (await platformStorage.session.get("ai-origin:" + a.id))[
       "ai-origin:" + a.id
     ];
     if (bound !== new URL(a.ai.endpoint).origin)

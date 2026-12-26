@@ -1,3 +1,5 @@
+import { desktop } from "../platform";
+import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { db, key } from "../database";
 import type { Account } from "../types";
 export async function notify(a: Account, id: string, title: string) {
@@ -42,8 +44,15 @@ export async function notify(a: Account, id: string, title: string) {
     a.notifications &&
     !quiet &&
     working &&
-    globalThis.chrome?.notifications
+    (desktop || globalThis.chrome?.notifications)
   ) {
+    if (desktop) {
+      try {
+        if (await isPermissionGranted() || (await requestPermission()) === "granted")
+          sendNotification({ title: "AI Chat Manager", body: title });
+      } catch { /* The in-app notification remains available. */ }
+      return;
+    }
     await chrome.notifications
       .create(k, {
         type: "basic",

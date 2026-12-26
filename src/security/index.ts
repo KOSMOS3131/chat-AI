@@ -1,3 +1,4 @@
+import { desktop, platformStorage, requestOrigins } from "../platform";
 import Dexie from "dexie";
 import { db, type RememberedAuthorization } from "../database";
 
@@ -11,13 +12,13 @@ async function sessionAuthorization(
   id: string,
   kind: ServiceKind,
 ): Promise<Authorization | undefined> {
-  const token = (await chrome.storage.session.get(slot(id, kind)))[
+  const token = (await platformStorage.session.get(slot(id, kind)))[
     slot(id, kind)
   ];
   if (typeof token !== "string") return undefined;
   const expires =
     kind === "yandex"
-      ? (await chrome.storage.session.get(expirySlot(id)))[expirySlot(id)]
+      ? (await platformStorage.session.get(expirySlot(id)))[expirySlot(id)]
       : undefined;
   return { token, expires: typeof expires === "number" ? expires : undefined };
 }
@@ -64,7 +65,7 @@ export function yandexAuthorization(id: string) {
 }
 export async function secret(id: string, kind: SecretKind) {
   if (kind !== "ai") return (await serviceAuthorization(id, kind))?.token;
-  return (await chrome.storage.session.get(slot(id, kind)))[slot(id, kind)] as
+  return (await platformStorage.session.get(slot(id, kind)))[slot(id, kind)] as
     string | undefined;
 }
 export async function setSecret(
@@ -74,7 +75,7 @@ export async function setSecret(
   expires = 0,
 ) {
   if (kind === "ai") {
-    await chrome.storage.session.set({ [slot(id, kind)]: value });
+    await platformStorage.session.set({ [slot(id, kind)]: value });
     return;
   }
   await db.transaction("rw", db.rememberedAuth, async () => {
@@ -86,7 +87,7 @@ export async function setSecret(
       await db.rememberedAuth.put(record);
     }
     await Dexie.waitFor(
-      chrome.storage.session.set({
+      platformStorage.session.set({
         [slot(id, kind)]: value,
         ...(kind === "yandex" ? { [expirySlot(id)]: expires } : {}),
       }),
@@ -118,7 +119,7 @@ export async function setRememberAuthorization(id: string, enabled: boolean) {
         const authorization = await Dexie.waitFor(unseal(existing, kind));
         if (authorization)
           await Dexie.waitFor(
-            chrome.storage.session.set({
+            platformStorage.session.set({
               [slot(id, kind)]: authorization.token,
               ...(kind === "yandex"
                 ? { [expirySlot(id)]: authorization.expires ?? 0 }
@@ -138,7 +139,7 @@ export async function clearServiceSecret(id: string, kind: ServiceKind) {
       await db.rememberedAuth.put(record);
     }
     await Dexie.waitFor(
-      chrome.storage.session.remove([
+      platformStorage.session.remove([
         slot(id, kind),
         ...(kind === "yandex" ? [expirySlot(id), "pkce:" + id] : []),
       ]),
@@ -149,7 +150,7 @@ export async function clearSecrets(id: string) {
   await db.transaction("rw", db.rememberedAuth, async () => {
     await db.rememberedAuth.delete(id);
     await Dexie.waitFor(
-      chrome.storage.session.remove([
+      platformStorage.session.remove([
         ...["yandex", "kaiten", "ai"].map((k) => slot(id, k as SecretKind)),
         "ai-origin:" + id,
         "pkce:" + id,
@@ -177,9 +178,7 @@ export function endpoint(value: string) {
 export async function grant(value: string) {
   const url = endpoint(value);
   if (
-    !(await chrome.permissions.request({
-      origins: [url.protocol + "//" + url.hostname + "/*"],
-    }))
+    !(await requestOrigins([(desktop ? url.origin : url.protocol + "//" + url.hostname) + "/*"]))
   )
     throw Error("Разрешение не предоставлено");
 }
