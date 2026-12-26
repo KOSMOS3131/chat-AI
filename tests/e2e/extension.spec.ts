@@ -1,13 +1,15 @@
 import { test, expect, chromium } from "@playwright/test";
 import path from "node:path";
-test("MV3 required authorization and demo workflow", async () => {
+test("MV3 required authorization and demo workflow", async ({}, testInfo) => {
   const dir = path.resolve("dist");
-  const context = await chromium.launchPersistentContext("", {
-    channel: "chromium",
-    executablePath: process.env.ACM_CHROMIUM,
-    headless: true,
-    args: ["--disable-extensions-except=" + dir, "--load-extension=" + dir],
-  });
+  const launch = () =>
+    chromium.launchPersistentContext(testInfo.outputPath("browser-profile"), {
+      channel: "chromium",
+      executablePath: process.env.ACM_CHROMIUM,
+      headless: true,
+      args: ["--disable-extensions-except=" + dir, "--load-extension=" + dir],
+    });
+  let context = await launch();
   try {
     const worker =
       context.serviceWorkers()[0] ||
@@ -104,6 +106,8 @@ test("MV3 required authorization and demo workflow", async () => {
     await expect(
       page.getByRole("heading", { name: "Выбор рабочих пространств" }),
     ).toBeVisible();
+    await page.getByLabel("Запомнить авторизацию").click();
+    await expect(page.getByLabel("Запомнить авторизацию")).toBeChecked();
     await expect(page.locator("nav")).toHaveCount(0);
     await page.getByRole("button", { name: "Готово", exact: true }).click();
     await expect(page.locator("nav")).toBeVisible();
@@ -250,6 +254,85 @@ test("MV3 required authorization and demo workflow", async () => {
     await expect(
       page.getByText("Коллеги, обновили документацию проекта."),
     ).toHaveCount(0);
+    await context.close();
+    context = await launch();
+    const restartedWorker =
+      context.serviceWorkers()[0] ||
+      (await context.waitForEvent("serviceworker"));
+    await restartedWorker.evaluate(() => {
+      globalThis.fetch = async (input, init) => {
+        const url = new URL(String(input));
+        const headers = new Headers(init?.headers);
+        if (
+          url.pathname.endsWith("/chats") &&
+          headers.get("Authorization") === "OAuth fixture-token"
+        )
+          return Response.json({ items: [] });
+        if (
+          url.pathname.endsWith("/spaces") &&
+          headers.get("Authorization") === "Bearer fixture-token"
+        )
+          return Response.json([]);
+        return Response.json({}, { status: 401 });
+      };
+    });
+    const restoredPage = await context.newPage();
+    await restoredPage.goto(
+      "chrome-extension://" +
+        new URL(restartedWorker.url()).host +
+        "/index.html",
+    );
+    await expect(restoredPage.locator("nav")).toBeVisible();
+    expect(
+      await restoredPage.evaluate(async () => {
+        const session = await chrome.storage.session.get(null);
+        return Object.keys(session).some((key) => key.startsWith("secret:"));
+      }),
+    ).toBe(false);
+    await restoredPage
+      .getByRole("button", { name: "Обновить", exact: true })
+      .click();
+    await expect(
+      restoredPage.getByText("Синхронизировано", { exact: true }),
+    ).toHaveCount(2);
+    await restoredPage
+      .getByRole("button", { name: "Настройки", exact: true })
+      .click();
+    await expect(
+      restoredPage.getByLabel("Запомнить авторизацию"),
+    ).toBeChecked();
+    await restartedWorker.evaluate(() => {
+      globalThis.fetch = async (input, init) => {
+        const url = new URL(String(input));
+        if (
+          url.pathname.endsWith("/spaces") &&
+          new Headers(init?.headers).get("Authorization") ===
+            "Bearer fixture-token"
+        )
+          return Response.json([]);
+        return Response.json({}, { status: 401 });
+      };
+    });
+    await restoredPage
+      .getByRole("button", { name: "Главная", exact: true })
+      .click();
+    await restoredPage
+      .getByRole("button", { name: "Обновить", exact: true })
+      .click();
+    await expect(
+      restoredPage.getByText("Нужна повторная авторизация (HTTP 401)", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await restoredPage
+      .getByRole("button", { name: "Интеграции", exact: true })
+      .click();
+    await expect(
+      restoredPage.getByRole("button", { name: "Авторизоваться в Яндексе" }),
+    ).toBeVisible();
+    await expect(
+      restoredPage.getByRole("button", { name: "Отключить Kaiten" }),
+    ).toBeVisible();
   } finally {
     await context.close();
   }

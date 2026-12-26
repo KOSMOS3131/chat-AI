@@ -10,7 +10,14 @@ import {
 } from "../src/integrations/yandex/oauth";
 import * as kaiten from "../src/integrations/kaiten";
 import { saveVault, unlockVault, deleteVault } from "../src/security/vault";
-import { secret, setSecret, clearSecrets } from "../src/security";
+import {
+  secret,
+  setSecret,
+  clearSecrets,
+  clearServiceSecret,
+  setRememberAuthorization,
+  yandexAuthorization,
+} from "../src/security";
 function response(data: unknown) {
   return new Response(JSON.stringify(data), {
     status: 200,
@@ -72,6 +79,59 @@ describe("Yandex PKCE authorization", () => {
   });
 });
 describe("official API fixture contracts", () => {
+  it("restores remembered service authorizations independently after a browser restart", async () => {
+    const data: Record<string, unknown> = {};
+    const session = {
+      get: async (key: string) => ({ [key]: data[key] }),
+      set: async (values: Record<string, unknown>) =>
+        Object.assign(data, values),
+      remove: async (keys: string | string[]) => {
+        for (const key of Array.isArray(keys) ? keys : [keys]) delete data[key];
+      },
+    };
+    vi.stubGlobal("chrome", { storage: { session } });
+    const account = newAccount("remember-test");
+    await db.accounts.add(account);
+    const id = account.id;
+    const expiry = Date.now() + 600000;
+    await setSecret(id, "yandex", "fixture-yandex", expiry);
+    await setSecret(id, "kaiten", "fixture-kaiten");
+    await setSecret(id, "ai", "fixture-ai");
+    expect(await db.rememberedAuth.get(id)).toBeUndefined();
+    await setRememberAuthorization(id, true);
+    const record = (await db.rememberedAuth.get(id))!;
+    expect(record.key.extractable).toBe(false);
+    expect(record.yandex?.cipher).toBeInstanceOf(ArrayBuffer);
+    expect(new TextDecoder().decode(record.yandex!.cipher)).not.toContain(
+      "fixture-yandex",
+    );
+    await session.remove(Object.keys(data));
+    expect(await yandexAuthorization(id)).toEqual({
+      token: "fixture-yandex",
+      expires: expiry,
+    });
+    expect(await secret(id, "kaiten")).toBe("fixture-kaiten");
+    expect(await secret(id, "ai")).toBeUndefined();
+    await setSecret(id, "yandex", "new-yandex", expiry + 1);
+    await clearServiceSecret(id, "kaiten");
+    await session.remove(Object.keys(data));
+    expect(await secret(id, "kaiten")).toBeUndefined();
+    expect(await yandexAuthorization(id)).toEqual({
+      token: "new-yandex",
+      expires: expiry + 1,
+    });
+    await setRememberAuthorization(id, false);
+    expect(await db.rememberedAuth.get(id)).toBeUndefined();
+    expect(await secret(id, "yandex")).toBe("new-yandex");
+    await session.remove(Object.keys(data));
+    expect(await secret(id, "yandex")).toBeUndefined();
+    await setRememberAuthorization(id, true);
+    await setSecret(id, "kaiten", "fixture-kaiten");
+    await clearSecrets(id);
+    expect(await db.rememberedAuth.get(id)).toBeUndefined();
+    expect(await secret(id, "kaiten")).toBeUndefined();
+    await removeAccount(id);
+  });
   it("identifies assigned Kaiten tasks and links to their actual spaces", async () => {
     const account = newAccount("fixture");
     account.kaiten = "https://test.kaiten.ru";

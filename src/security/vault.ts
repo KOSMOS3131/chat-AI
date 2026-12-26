@@ -1,5 +1,5 @@
 import type { SecretKind } from "./index";
-import { secret, setSecret, clearSecrets } from "./index";
+import { secret, setSecret, clearSecrets, yandexAuthorization } from "./index";
 const prefix = (id: string) => "vault:" + id;
 const bytes = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const encode = (b: ArrayBuffer | Uint8Array) =>
@@ -31,9 +31,7 @@ export async function saveVault(id: string, password: string) {
     "ai-origin:" + id
   ];
   if (typeof origin === "string") data.aiOrigin = origin;
-  const expiry = (await chrome.storage.session.get("yandex-expiry:" + id))[
-    "yandex-expiry:" + id
-  ];
+  const expiry = (await yandexAuthorization(id))?.expires;
   if (typeof expiry === "number") data.yandexExpiry = String(expiry);
   for (const k of kinds) {
     const value = await secret(id, k);
@@ -57,7 +55,8 @@ export async function saveVault(id: string, password: string) {
 }
 export async function unlockVault(id: string, password: string) {
   const entry = (await chrome.storage.local.get(prefix(id)))[prefix(id)] as
-    { salt: string; iv: string; cipher: string } | undefined;
+    | { salt: string; iv: string; cipher: string; excluded?: SecretKind[] }
+    | undefined;
   if (!entry) throw Error("Хранилище не найдено");
   try {
     const key = await derive(password, bytes(entry.salt));
@@ -75,16 +74,30 @@ export async function unlockVault(id: string, password: string) {
     >;
     if (data.aiOrigin)
       await chrome.storage.session.set({ ["ai-origin:" + id]: data.aiOrigin });
-    if (data.yandexExpiry)
-      await chrome.storage.session.set({
-        ["yandex-expiry:" + id]: Number(data.yandexExpiry),
-      });
     for (const k of kinds) {
-      if (data[k]) await setSecret(id, k, data[k]!);
+      if (data[k] && !entry.excluded?.includes(k))
+        await setSecret(
+          id,
+          k,
+          data[k]!,
+          k === "yandex" ? Number(data.yandexExpiry || 0) : 0,
+        );
     }
   } catch {
     throw Error("Неверный пароль или повреждённое хранилище");
   }
+}
+export async function excludeVaultSecret(id: string, kind: SecretKind) {
+  const entry = (await chrome.storage.local.get(prefix(id)))[prefix(id)] as
+    | { salt: string; iv: string; cipher: string; excluded?: SecretKind[] }
+    | undefined;
+  if (entry)
+    await chrome.storage.local.set({
+      [prefix(id)]: {
+        ...entry,
+        excluded: [...new Set([...(entry.excluded || []), kind])],
+      },
+    });
 }
 export async function deleteVault(id: string) {
   await chrome.storage.local.remove(prefix(id));

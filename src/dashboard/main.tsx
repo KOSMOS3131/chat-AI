@@ -40,8 +40,19 @@ import {
   type Message,
   type Card,
 } from "../types";
-import { grant, setSecret, clearSecrets, secret } from "../security";
-import { saveVault, unlockVault, deleteVault } from "../security/vault";
+import {
+  grant,
+  setSecret,
+  clearServiceSecret,
+  secret,
+  setRememberAuthorization,
+} from "../security";
+import {
+  saveVault,
+  unlockVault,
+  deleteVault,
+  excludeVaultSecret,
+} from "../security/vault";
 import * as yandex from "../integrations/yandex";
 import {
   beginOAuth,
@@ -117,6 +128,11 @@ function App() {
     : accounts.filter((account) => !account.demo);
   const a = availableAccounts.find((account) => account.id === active) || availableAccounts[0];
   const id = a?.id || "";
+  const rememberAuthorization = useLiveQuery(
+    async () => !!(await db.rememberedAuth.get(id)),
+    [id],
+    false,
+  );
   const messages =
     useLiveQuery(
       () => db.messages.where("accountId").equals(id).toArray(),
@@ -302,6 +318,33 @@ function App() {
   }
   const save = (patch: Partial<Account>) =>
     a ? db.accounts.update(a.id, patch) : Promise.resolve(0);
+  const rememberAuthorizationControl = (
+    <>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={rememberAuthorization}
+          disabled={!extension || !a || a.demo || busy}
+          onChange={(e) => {
+            const enabled = e.target.checked;
+            void run(() => setRememberAuthorization(id, enabled));
+          }}
+        />
+        Запомнить авторизацию
+      </label>
+      <p className="muted">
+        Телемост и Kaiten подключатся автоматически после перезапуска браузера.
+        Токены шифруются и сохраняются в текущем профиле браузера. Любой, кто
+        имеет доступ к этому профилю, сможет пользоваться подключёнными сервисами.
+      </p>
+    </>
+  );
+  const requiresAuthorization = (service: string) =>
+    cursors.some(
+      (cursor) =>
+        cursor.service === service &&
+        cursor.error.startsWith("Нужна повторная авторизация"),
+    );
   function navigate(p: string) {
     setPage(p);
     setNav(false);
@@ -350,9 +393,9 @@ function App() {
     if (!a) return;
     if (!granted) await grant(yandex.origin);
     const list = await yandex.chats(a, token);
-    await setSecret(a.id, "yandex", token);
-    await chrome.storage.session.set({ ["yandex-expiry:" + a.id]: expires });
+    await setSecret(a.id, "yandex", token, expires);
     await db.chats.bulkPut(list);
+    await db.cursors.delete(a.id + ":Телемост");
     await save({
       yandex: true,
       ...(setupRequired ? { setupCompleted: false } : {}),
@@ -366,6 +409,7 @@ function App() {
     const list = await kaiten.boards(setting, token);
     await setSecret(a.id, "kaiten", token);
     await db.boards.bulkPut(list);
+    await db.cursors.delete(a.id + ":Kaiten");
     await save({
       kaiten: url,
       ...(setupRequired ? { setupCompleted: false } : {}),
@@ -548,6 +592,7 @@ function App() {
               Отметьте чаты Телемоста и доски Kaiten для мониторинга.
               Настроить выбор можно и позже в разделе «Интеграции».
             </p>
+            {rememberAuthorizationControl}
             <h3>Чаты Телемоста</h3>
             {chats.map((c) => (
               <label className="check" key={c.key}>
@@ -1059,17 +1104,19 @@ function App() {
                 <div className="settings-grid">
                   <section className="panel form">
                     <h2>Яндекс Телемост</h2>
-                    {a.yandex ? (
+                    {a.yandex && (
                       <div className="connected-service">
-                        <span className="green-dot" /> Телемост подключён
+                        {requiresAuthorization("Телемост") ? (
+                          "Требуется повторная авторизация Телемоста"
+                        ) : (
+                          <><span className="green-dot" /> Телемост подключён</>
+                        )}
                         <button
                           disabled={busy || a.demo}
                           onClick={() =>
                             run(async () => {
-                              await clearSecrets(id);
-                              await chrome.storage.session.remove(
-                                "yandex-expiry:" + id,
-                              );
+                              await clearServiceSecret(id, "yandex");
+                              await excludeVaultSecret(id, "yandex");
                               await save({ yandex: false, chatIds: [] });
                               await db.chats
                                 .where("accountId")
@@ -1085,7 +1132,8 @@ function App() {
                           Отключить Телемост
                         </button>
                       </div>
-                    ) : (
+                    )}
+                    {(!a.yandex || requiresAuthorization("Телемост")) && (
                       <>
                         <p>OAuth-токен с доступом telemost-api:chats.read</p>
                         <TokenForm
@@ -1131,15 +1179,20 @@ function App() {
                   </section>
                   <section className="panel form">
                     <h2>Kaiten</h2>
-                    {a.kaiten ? (
+                    {a.kaiten && (
                       <div className="connected-service">
-                        <span className="green-dot" /> Kaiten подключён ·{" "}
+                        {requiresAuthorization("Kaiten") ? (
+                          "Требуется повторная авторизация Kaiten"
+                        ) : (
+                          <><span className="green-dot" /> Kaiten подключён</>
+                        )} ·{" "}
                         {new URL(a.kaiten).hostname}
                         <button
                           disabled={busy || a.demo}
                           onClick={() =>
                             run(async () => {
-                              await clearSecrets(id);
+                              await clearServiceSecret(id, "kaiten");
+                              await excludeVaultSecret(id, "kaiten");
                               await save({
                                 kaiten: "",
                                 boardIds: [],
@@ -1168,7 +1221,8 @@ function App() {
                           Отключить Kaiten
                         </button>
                       </div>
-                    ) : (
+                    )}
+                    {(!a.kaiten || requiresAuthorization("Kaiten")) && (
                       <KaitenForm
                         url={a.kaiten}
                         disabled={a.demo || busy}
@@ -1590,10 +1644,10 @@ function App() {
                       Удалить аккаунт и данные
                     </button>
                     <p>
-                      По умолчанию токены хранятся на время браузерного сеанса.
-                      Для постоянного хранения можно использовать шифрование с
-                      паролем. После перезапуска разблокируйте хранилище.
+                      Авторизация сервисов
                     </p>
+                    {rememberAuthorizationControl}
+                    <p>Можно также сохранить токены в хранилище с паролем.</p>
                     <VaultForm
                       disabled={!extension || a.demo || busy}
                       onSave={(p) => run(() => saveVault(id, p))}

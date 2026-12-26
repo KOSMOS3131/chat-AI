@@ -1,5 +1,5 @@
 import { db, key } from "../database";
-import { secret } from "../security";
+import { secret, yandexAuthorization } from "../security";
 import * as yandex from "../integrations/yandex";
 import * as kaiten from "../integrations/kaiten";
 import { ApiError } from "../integrations/http";
@@ -221,13 +221,10 @@ async function runSync(a: Account, force: boolean) {
       a,
       "Телемост",
       async () => {
-        const expiry = (
-          await chrome.storage.session.get("yandex-expiry:" + a.id)
-        )["yandex-expiry:" + a.id];
-        if (typeof expiry === "number" && expiry > 0 && expiry < Date.now())
+        const authorization = await yandexAuthorization(a.id);
+        if (!authorization || (authorization.expires && authorization.expires <= Date.now()))
           throw new ApiError(401);
-        const t = await secret(a.id, "yandex");
-        if (!t) throw Error("token");
+        const t = authorization.token;
         const chats = await yandex.chats(a, t);
         await db.chats.bulkPut(chats);
         for (const c of chats.filter((c) => a.chatIds.includes(c.id))) {
@@ -243,7 +240,7 @@ async function runSync(a: Account, force: boolean) {
       "Kaiten",
       async () => {
         const t = await secret(a.id, "kaiten");
-        if (!t) throw Error("token");
+        if (!t) throw new ApiError(401);
         if (!a.profile.kaitenId.trim()) {
           const user = await kaiten.currentUser(a, t);
           await db.accounts.update(a.id, { "profile.kaitenId": String(user.id) });

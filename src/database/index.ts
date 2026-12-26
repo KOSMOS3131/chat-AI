@@ -8,6 +8,16 @@ import type {
   Notice,
   Cursor,
 } from "../types";
+export interface EncryptedAuthorization {
+  iv: Uint8Array<ArrayBuffer>;
+  cipher: ArrayBuffer;
+}
+export interface RememberedAuthorization {
+  accountId: string;
+  key: CryptoKey;
+  yandex?: EncryptedAuthorization;
+  kaiten?: EncryptedAuthorization;
+}
 class Database extends Dexie {
   accounts!: Table<Account, string>;
   messages!: Table<Message, string>;
@@ -16,6 +26,7 @@ class Database extends Dexie {
   cards!: Table<Card, string>;
   notifications!: Table<Notice, string>;
   cursors!: Table<Cursor, string>;
+  rememberedAuth!: Table<RememberedAuthorization, string>;
   links!: Table<
     { key: string; accountId: string; cardId: number; state: string },
     string
@@ -42,6 +53,7 @@ class Database extends Dexie {
         "key,accountId,[accountId+time],chatId,*category,[accountId+chatId]",
       cards: "key,accountId,[accountId+boardId]",
     });
+    this.version(3).stores({ rememberedAuth: "accountId" });
   }
 }
 export const db = new Database();
