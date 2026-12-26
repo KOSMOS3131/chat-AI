@@ -42,7 +42,10 @@ import {
 import { grant, setSecret, clearSecrets, secret } from "../security";
 import { saveVault, unlockVault, deleteVault } from "../security/vault";
 import * as yandex from "../integrations/yandex";
-import { beginOAuth, finishOAuth } from "../integrations/yandex/oauth";
+import {
+  beginDeviceAuthorization,
+  waitForDeviceAuthorization,
+} from "../integrations/yandex/oauth";
 import * as kaiten from "../integrations/kaiten";
 import { answer } from "../ai";
 import { report, csv, markdown, download } from "../reports";
@@ -152,9 +155,6 @@ function App() {
   const [windowId, setWindowId] = useState<number>();
   const [setupOpen, setSetupOpen] = useState(false);
   const [setupStep, setSetupStep] = useState(0);
-  const [setupClientId, setSetupClientId] = useState("");
-  const [setupCode, setSetupCode] = useState("");
-  const [setupVerificationCode, setSetupVerificationCode] = useState("");
   const [setupKaitenUrl, setSetupKaitenUrl] = useState("");
   const [setupKaitenToken, setSetupKaitenToken] = useState("");
   useEffect(() => {
@@ -828,14 +828,20 @@ function App() {
                         >
                           Как получить токен ↗
                         </a>
-                        <OAuthForm
+                        <YandexAuthorization
                           disabled={a.demo || busy || !extension}
-                          onStart={(clientId) =>
-                            run(() => beginOAuth(id, clientId))
-                          }
-                          onFinish={(code) =>
+                          onAuthorize={(clientId, onCode) =>
                             run(async () => {
-                              const result = await finishOAuth(id, code);
+                              const { authorization } =
+                                await beginDeviceAuthorization(clientId);
+                              await onCode(
+                                authorization.userCode,
+                                authorization.verificationUrl,
+                              );
+                              const result = await waitForDeviceAuthorization(
+                                clientId,
+                                authorization,
+                              );
                               await connectYandex(
                                 result.token,
                                 true,
@@ -1827,71 +1833,25 @@ function App() {
                   : "Выбор рабочих пространств"}
             </h2>
             {setupStep === 0 && (
-              <>
-                <p>
-                  Введите ClientID OAuth-приложения с доступом
-                  telemost-api:chats.read. В приложении Яндекса настройте
-                  Redirect URI https://oauth.yandex.ru/verification_code.
-                </p>
-                <label>
-                  ClientID
-                  <input
-                    value={setupClientId}
-                    onChange={(e) => setSetupClientId(e.target.value)}
-                  />
-                </label>
-                {!setupCode ? (
-                  <button
-                    className="primary"
-                    disabled={!setupClientId || busy}
-                    onClick={() =>
-                      run(async () => {
-                        await beginOAuth(id, setupClientId);
-                        setSetupCode("pending");
-                      })
-                    }
-                  >
-                    Открыть авторизацию Яндекса
-                  </button>
-                ) : (
-                  <>
-                    <p>
-                      Подтвердите доступ на странице Яндекса и вставьте код со
-                      страницы результата.
-                    </p>
-                    <label>
-                      Код подтверждения
-                      <input
-                        value={setupVerificationCode}
-                        onChange={(e) =>
-                          setSetupVerificationCode(e.target.value)
-                        }
-                      />
-                    </label>
-                    <button
-                      className="primary"
-                      disabled={!setupVerificationCode || busy}
-                      onClick={() =>
-                        run(async () => {
-                          const result = await finishOAuth(
-                            id,
-                            setupVerificationCode,
-                          );
-                          await connectYandex(
-                            result.token,
-                            true,
-                            result.expires,
-                          );
-                          setSetupVerificationCode("");
-                          setSetupStep(1);
-                        })
-                      }
-                    >
-                      Подтвердить Телемост
-                    </button>
-                  </>
-                )}
-              </>
+              <YandexAuthorization
+                disabled={a.demo || busy || !extension}
+                onAuthorize={(clientId, onCode) =>
+                  run(async () => {
+                    const { authorization } =
+                      await beginDeviceAuthorization(clientId);
+                    await onCode(
+                      authorization.userCode,
+                      authorization.verificationUrl,
+                    );
+                    const result = await waitForDeviceAuthorization(
+                      clientId,
+                      authorization,
+                    );
+                    await connectYandex(result.token, true, result.expires);
+                    setSetupStep(1);
+                  })
+                }
+              />
             )}
             {setupStep === 1 && (
               <>
@@ -2008,44 +1968,75 @@ function App() {
     </div>
   );
 }
-function OAuthForm({
+function YandexAuthorization({
   disabled,
-  onStart,
-  onFinish,
+  onAuthorize,
 }: {
   disabled: boolean;
-  onStart: (id: string) => void;
-  onFinish: (code: string) => void;
+  onAuthorize: (
+    clientId: string,
+    onCode: (code: string, url: string) => Promise<unknown>,
+  ) => Promise<unknown>;
 }) {
-  const [clientId, setClientId] = useState("");
-  const [code, setCode] = useState("");
+  const [clientId, setClientId] = useState(
+    () => localStorage.getItem("yandex-client-id") || "",
+  );
+  const [userCode, setUserCode] = useState("");
+  const [verificationUrl, setVerificationUrl] = useState("");
+  const [waiting, setWaiting] = useState(false);
+  const [error, setError] = useState("");
+  async function authorize() {
+    setWaiting(true);
+    setUserCode("");
+    setError("");
+    localStorage.setItem("yandex-client-id", clientId.trim());
+    try {
+      await onAuthorize(clientId, async (code, url) => {
+        setUserCode(code);
+        setVerificationUrl(url);
+        return chrome.tabs.create({ url });
+      });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Ошибка авторизации");
+    } finally {
+      setWaiting(false);
+    }
+  }
   return (
-    <>
-      <h3>OAuth с PKCE</h3>
+    <div className="yandex-auth">
+      <h3>Войти через Яндекс</h3>
+      <p className="muted">
+        Укажите ClientID OAuth-приложения с доступом telemost-api:chats.read. После
+        подтверждения на странице Яндекса Телемост подключится автоматически.
+      </p>
       <label>
         ClientID
-        <input value={clientId} onChange={(e) => setClientId(e.target.value)} />
+        <input
+          value={clientId}
+          onChange={(event) => setClientId(event.target.value)}
+          autoComplete="off"
+        />
       </label>
       <button
-        disabled={disabled || !clientId}
-        onClick={() => onStart(clientId)}
+        className="primary"
+        disabled={disabled || waiting || !clientId.trim()}
+        onClick={() => void authorize()}
       >
-        Получить код Яндекса
+        {waiting ? "Ожидаем подтверждения Яндекса…" : "Авторизоваться в Яндексе"}
       </button>
-      <label>
-        Код подтверждения
-        <input value={code} onChange={(e) => setCode(e.target.value)} />
-      </label>
-      <button
-        disabled={disabled || !code}
-        onClick={() => {
-          onFinish(code);
-          setCode("");
-        }}
-      >
-        Завершить авторизацию
-      </button>
-    </>
+      {userCode && waiting && (
+        <>
+          <label>
+            Введите этот код на странице Яндекса
+            <input readOnly value={userCode} onFocus={(event) => event.currentTarget.select()} />
+          </label>
+          <button onClick={() => void chrome.tabs.create({ url: verificationUrl })}>
+            Открыть страницу подтверждения ещё раз
+          </button>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
   );
 }
 function VaultForm({

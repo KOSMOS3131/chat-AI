@@ -6,6 +6,98 @@ const base64url = (value: Uint8Array) =>
     .replaceAll("/", "_")
     .replaceAll("=", "");
 type Pending = { clientId: string; verifier: string; expires: number };
+export type DeviceAuthorization = {
+  deviceCode: string;
+  userCode: string;
+  verificationUrl: string;
+  interval: number;
+  expiresAt: number;
+};
+export async function beginDeviceAuthorization(clientId: string) {
+  const trimmedId = clientId.trim();
+  if (!trimmedId) throw Error("Введите ClientID приложения Яндекса");
+  if (
+    !(await chrome.permissions.request({
+      origins: [authOrigin + "/*", origin + "/*"],
+    }))
+  )
+    throw Error("Разрешение на подключение Яндекса не предоставлено");
+  const response = await fetch(authOrigin + "/device/code", {
+    method: "POST",
+    credentials: "omit",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: trimmedId,
+      scope: "telemost-api:chats.read",
+    }),
+    signal: AbortSignal.timeout(30000),
+  });
+  const result = (await response.json()) as {
+    device_code?: string;
+    user_code?: string;
+    verification_url?: string;
+    interval?: number;
+    expires_in?: number;
+    error?: string;
+    error_description?: string;
+  };
+  if (!response.ok || !result.device_code || !result.user_code)
+    throw Error(result.error_description || result.error || `OAuth: HTTP ${response.status}`);
+  if (result.verification_url !== authOrigin + "/device")
+    throw Error("Яндекс вернул неизвестный адрес авторизации");
+  return {
+    clientId: trimmedId,
+    authorization: {
+      deviceCode: result.device_code,
+      userCode: result.user_code,
+      verificationUrl: result.verification_url,
+      interval: Math.max(1, result.interval || 5),
+      expiresAt: Date.now() + (result.expires_in || 300) * 1000,
+    } satisfies DeviceAuthorization,
+  };
+}
+export async function waitForDeviceAuthorization(
+  clientId: string,
+  authorization: DeviceAuthorization,
+) {
+  let interval = authorization.interval * 1000;
+  while (Date.now() < authorization.expiresAt) {
+    await new Promise((resolve) => setTimeout(resolve, interval));
+    const response = await fetch(authOrigin + "/token", {
+      method: "POST",
+      credentials: "omit",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "device_code",
+        code: authorization.deviceCode,
+        client_id: clientId,
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+    const result = (await response.json()) as {
+      access_token?: string;
+      expires_in?: number;
+      error?: string;
+      error_description?: string;
+    };
+    if (response.ok && result.access_token)
+      return {
+        token: result.access_token,
+        expires: Date.now() + (result.expires_in || 0) * 1000,
+      };
+    if (result.error === "authorization_pending") continue;
+    if (result.error === "slow_down") {
+      interval += 5000;
+      continue;
+    }
+    if (result.error === "access_denied")
+      throw Error("Вы отменили доступ к Яндекс Телемосту");
+    if (result.error === "expired_token")
+      throw Error("Код авторизации истёк. Начните подключение заново");
+    throw Error(result.error_description || result.error || `OAuth: HTTP ${response.status}`);
+  }
+  throw Error("Время ожидания истекло. Начните подключение заново");
+}
 export async function beginOAuth(accountId: string, clientId: string) {
   if (!clientId.trim()) throw Error("Введите ClientID вашего приложения");
   if (

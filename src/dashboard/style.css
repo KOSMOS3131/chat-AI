@@ -531,6 +531,16 @@ header {
 .connected-service button {
   margin-left: auto;
 }
+.yandex-auth {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.yandex-auth input[readonly] {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
 .form textarea {
   min-height: 110px;
 }
