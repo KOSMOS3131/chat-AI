@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { QRCodeSVG } from "qrcode.react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   Activity,
@@ -2045,6 +2046,10 @@ function YandexAuthorization({
       </button>
       {userCode && waiting && (
         <>
+          <div className="yandex-qr" aria-label="QR-код для страницы авторизации Яндекса">
+            <QRCodeSVG value={verificationUrl} size={180} level="M" />
+            <span>Отсканируйте, чтобы открыть страницу Яндекса</span>
+          </div>
           <label>
             Введите этот код на странице Яндекса
             <input readOnly value={userCode} onFocus={(event) => event.currentTarget.select()} />
