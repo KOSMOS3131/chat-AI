@@ -165,6 +165,16 @@ function App() {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("theme", theme);
   }, [theme]);
+  useEffect(() => {
+    if (!extension) return;
+    const installAvailableUpdate = (details: { version: string }) => {
+      setUpdateMessage(`Браузер загружает версию ${details.version} и перезапустит расширение.`);
+      window.setTimeout(() => chrome.runtime.reload(), 700);
+    };
+    chrome.runtime.onUpdateAvailable.addListener(installAvailableUpdate);
+    return () =>
+      chrome.runtime.onUpdateAvailable.removeListener(installAvailableUpdate);
+  }, []);
   function switchAccount(id: string) {
     setActive(id);
     localStorage.setItem("active", id);
@@ -188,6 +198,15 @@ function App() {
     setUpdateRelease(undefined);
     try {
       if (!extension) throw Error("Проверка доступна в установленном расширении");
+      try {
+        const update = await chrome.runtime.requestUpdateCheck();
+        if (update.status === "update_available") {
+          setUpdateMessage(`Найдена версия ${update.version}; браузер готовит установку.`);
+          return;
+        }
+      } catch {
+        // Unpacked installs do not have a browser-store update source.
+      }
       const origin = "https://api.github.com/*";
       const granted = await chrome.permissions.request({ origins: [origin] });
       if (!granted) throw Error("Разрешите доступ к GitHub для проверки релизов");
