@@ -25,6 +25,36 @@
 - Локальное хранение рабочих данных и сохранение авторизации в зашифрованном виде.
 - Подписанные автоматические обновления desktop-приложения через GitHub Releases.
 
+## Скриншоты
+
+На скриншотах используется встроенный демонстрационный профиль с тестовыми сообщениями и задачами.
+
+### Главная панель
+
+Сводка упоминаний, вопросов без ответа, поручений и просроченных задач в одном рабочем пространстве.
+
+![Главная панель AI Chat Manager](docs/screenshots/dashboard.png)
+
+### Мониторинг сообщений и задач
+
+| Личные упоминания | Поручения |
+|---|---|
+| [![Упоминания и классификация сообщений](docs/screenshots/mentions.png)](docs/screenshots/mentions.png) | [![Поручения из рабочих чатов](docs/screenshots/assignments.png)](docs/screenshots/assignments.png) |
+
+| Карточки Kaiten | Создание задачи из сообщения |
+|---|---|
+| [![Список задач Kaiten и их статусы](docs/screenshots/kaiten.png)](docs/screenshots/kaiten.png) | [![Проект карточки с подтверждением](docs/screenshots/card-draft.png)](docs/screenshots/card-draft.png) |
+
+### ИИ-помощник и отчёты
+
+| Локальный ИИ-помощник | Отчёты и экспорт (desktop) |
+|---|---|
+| [![Ответ на вопрос о рабочем дне](docs/screenshots/assistant.png)](docs/screenshots/assistant.png) | [![Рабочая сводка с экспортом CSV и Markdown](docs/screenshots/reports.png)](docs/screenshots/reports.png) |
+
+### Тёмная тема
+
+![Главная панель в тёмной теме](docs/screenshots/dashboard-dark.png)
+
 ## Установка desktop-приложения
 
 **Windows.** Скачайте и запустите EXE-установщик.
