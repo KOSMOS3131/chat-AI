@@ -12,6 +12,7 @@ export interface Account {
   profile: Profile;
   yandex: boolean;
   kaiten: string;
+  setupCompleted?: boolean;
   chatIds: string[];
   boardIds: number[];
   enabled: boolean;
@@ -147,6 +148,7 @@ export function newAccount(name: string, demo = false): Account {
     profile: { ...emptyProfile },
     yandex: false,
     kaiten: "",
+    setupCompleted: false,
     chatIds: [],
     boardIds: [],
     enabled: false,

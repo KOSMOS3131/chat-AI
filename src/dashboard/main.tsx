@@ -105,8 +105,15 @@ function App() {
     url: string;
   }>();
   const [nav, setNav] = useState(false);
-  const accounts = useLiveQuery(() => db.accounts.toArray(), []) || [];
-  const a = accounts.find((a) => a.id === active) || accounts[0];
+  const loadedAccounts = useLiveQuery(() => db.accounts.toArray(), []);
+  const accounts = loadedAccounts || [];
+  const demoAvailable = !extension || accounts.some(
+    (account) => !account.demo && account.yandex && account.kaiten && account.setupCompleted !== false,
+  );
+  const availableAccounts = demoAvailable
+    ? accounts
+    : accounts.filter((account) => !account.demo);
+  const a = availableAccounts.find((account) => account.id === active) || availableAccounts[0];
   const id = a?.id || "";
   const messages =
     useLiveQuery(
@@ -156,7 +163,18 @@ function App() {
   const [reportKind, setReportKind] = useState("all");
   const [windowId, setWindowId] = useState<number>();
   const [setupOpen, setSetupOpen] = useState(false);
-  const [setupStep, setSetupStep] = useState(0);
+  const [manualSetupStep, setSetupStep] = useState(0);
+  const setupRequired = extension && (
+    !a || (!a.demo && (!a.yandex || !a.kaiten || a.setupCompleted === false))
+  );
+  const setupInTab = mode === "popup" || mode === "sidepanel";
+  const setupStep = setupRequired
+    ? !a?.yandex
+      ? 0
+      : !a.kaiten
+        ? 1
+        : 2
+    : manualSetupStep;
   const [setupKaitenUrl, setSetupKaitenUrl] = useState("");
   const [setupKaitenToken, setSetupKaitenToken] = useState("");
   useEffect(() => {
@@ -168,6 +186,13 @@ function App() {
     localStorage.setItem("theme", theme);
   }, [theme]);
   useEffect(() => {
+    function accountChanged(event: StorageEvent) {
+      if (event.key === "active") setActive(event.newValue || "");
+    }
+    window.addEventListener("storage", accountChanged);
+    return () => window.removeEventListener("storage", accountChanged);
+  }, []);
+  useEffect(() => {
     if (!extension) return;
     const installAvailableUpdate = (details: { version: string }) => {
       setUpdateMessage(`Браузер загружает версию ${details.version} и перезапустит расширение.`);
@@ -177,6 +202,22 @@ function App() {
     return () =>
       chrome.runtime.onUpdateAvailable.removeListener(installAvailableUpdate);
   }, []);
+  async function openSetupTab() {
+    const url = chrome.runtime.getURL("index.html");
+    const contexts = await chrome.runtime.getContexts?.({
+      contextTypes: ["TAB"],
+      documentUrls: [url],
+    });
+    const existing = contexts?.find((context) => context.tabId >= 0);
+    if (existing) {
+      await chrome.tabs.update(existing.tabId, { active: true });
+      await chrome.windows.update(existing.windowId, { focused: true });
+    } else await chrome.tabs.create({ url });
+  }
+  useEffect(() => {
+    if (loadedAccounts && setupRequired && setupInTab)
+      void openSetupTab().catch(() => setStatus("Не удалось открыть страницу подключения"));
+  }, [!!loadedAccounts, setupRequired]);
   function switchAccount(id: string) {
     setActive(id);
     localStorage.setItem("active", id);
@@ -294,7 +335,10 @@ function App() {
     await setSecret(a.id, "yandex", token);
     await chrome.storage.session.set({ ["yandex-expiry:" + a.id]: expires });
     await db.chats.bulkPut(list);
-    await save({ yandex: true });
+    await save({
+      yandex: true,
+      ...(setupRequired ? { setupCompleted: false } : {}),
+    });
   }
   async function connectKaiten(url: string, token: string) {
     if (!a) return;
@@ -306,6 +350,7 @@ function App() {
     await db.boards.bulkPut(list);
     await save({
       kaiten: url,
+      ...(setupRequired ? { setupCompleted: false } : {}),
       profile: { ...a.profile, kaitenId: String(user.id) },
     });
   }
@@ -426,6 +471,198 @@ function App() {
       )}
     </div>
   );
+  const setup = a && (setupOpen || setupRequired) && (
+    <div className={setupRequired ? "setup-screen" : "overlay"}>
+      <section
+        className="panel form dialog setup-dialog"
+        aria-label="Подключение сервисов"
+      >
+        <div className="setup-progress">
+          Подключение сервисов <span>{setupStep + 1} / 3</span>
+        </div>
+        <h2>
+          {setupStep === 0
+            ? "Яндекс Телемост"
+            : setupStep === 1
+              ? "Kaiten"
+              : "Выбор рабочих пространств"}
+        </h2>
+        {setupStep === 0 && (
+          <YandexAuthorization
+            disabled={a.demo || busy || !extension}
+            onAuthorize={(clientId, onCode) =>
+              run(async () => {
+                const { authorization } =
+                  await beginDeviceAuthorization(clientId);
+                await onCode(
+                  authorization.userCode,
+                  authorization.verificationUrl,
+                );
+                const result = await waitForDeviceAuthorization(
+                  clientId,
+                  authorization,
+                );
+                await connectYandex(result.token, true, result.expires);
+                setSetupStep(1);
+              })
+            }
+          />
+        )}
+        {setupStep === 1 && (
+          <>
+            <p>
+              Введите HTTPS-адрес организации Kaiten и персональный
+              API-токен. Токен проверяется чтением текущего пользователя и
+              досок.
+            </p>
+            <label>
+              Адрес Kaiten
+              <input
+                placeholder="https://company.kaiten.ru"
+                value={setupKaitenUrl}
+                onChange={(e) => setSetupKaitenUrl(e.target.value)}
+              />
+            </label>
+            <label>
+              Персональный API-токен
+              <input
+                type="password"
+                autoComplete="off"
+                value={setupKaitenToken}
+                onChange={(e) => setSetupKaitenToken(e.target.value)}
+              />
+            </label>
+          </>
+        )}
+        {setupStep === 2 && (
+          <>
+            <p>
+              Отметьте чаты Телемоста и доски Kaiten для мониторинга.
+              Настроить выбор можно и позже в разделе «Интеграции».
+            </p>
+            <h3>Чаты Телемоста</h3>
+            {chats.map((c) => (
+              <label className="check" key={c.key}>
+                <input
+                  type="checkbox"
+                  checked={a.chatIds.includes(c.id)}
+                  onChange={(e) =>
+                    save({
+                      chatIds: e.target.checked
+                        ? [...a.chatIds, c.id]
+                        : a.chatIds.filter((x) => x !== c.id),
+                    })
+                  }
+                />
+                {c.name}
+              </label>
+            ))}
+            <h3>Доски Kaiten</h3>
+            {boards.map((b) => (
+              <label className="check" key={b.key}>
+                <input
+                  type="checkbox"
+                  checked={a.boardIds.includes(b.id)}
+                  onChange={(e) =>
+                    save({
+                      boardIds: e.target.checked
+                        ? [...a.boardIds, b.id]
+                        : a.boardIds.filter((x) => x !== b.id),
+                    })
+                  }
+                />
+                {b.name}
+              </label>
+            ))}
+          </>
+        )}
+        {status && <p role="status">{status}</p>}
+        <div className="suggestions">
+          {!setupRequired && (
+            <button onClick={() => setSetupOpen(false)}>Закрыть</button>
+          )}
+          {setupStep === 1 && (
+            <button
+              disabled={!setupKaitenUrl || !setupKaitenToken || busy}
+              onClick={() =>
+                run(async () => {
+                  await connectKaiten(setupKaitenUrl, setupKaitenToken);
+                  setSetupKaitenToken("");
+                  setSetupStep(2);
+                })
+              }
+            >
+              Подключить Kaiten
+            </button>
+          )}
+          {setupStep === 2 ? (
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  await save({ setupCompleted: true });
+                  setSetupOpen(false);
+                  setPage("home");
+                })
+              }
+            >
+              Готово
+            </button>
+          ) : !setupRequired && (
+            <button
+              className="primary"
+              disabled={
+                busy ||
+                (setupStep === 0 && !a.yandex) ||
+                (setupStep === 1 && !a.kaiten)
+              }
+              onClick={() => setSetupStep(Math.min(2, setupStep + 1))}
+            >
+              Далее
+            </button>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+  if (!loadedAccounts)
+    return <div className="setup-screen" role="status">Загрузка…</div>;
+  if (setupRequired) {
+    if (setupInTab) return (
+      <div className="setup-screen">
+        <section className="panel form dialog">
+          <h2>Подключение сервисов</h2>
+          <p>Подтвердите доступ в открытой вкладке расширения.</p>
+          <button className="primary" onClick={() => run(openSetupTab)}>
+            Открыть авторизацию
+          </button>
+          {status && <p role="status">{status}</p>}
+        </section>
+      </div>
+    );
+    if (a) return setup;
+    return (
+      <div className="setup-screen">
+        <section className="panel form dialog">
+          <h2>Подключение сервисов</h2>
+          <p>Авторизуйтесь в Яндекс Телемосте и Kaiten, чтобы начать работу.</p>
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={() => run(async () => {
+              const account = newAccount("Мой профиль");
+              await db.accounts.add(account);
+              switchAccount(account.id);
+            })}
+          >
+            Подключить аккаунт
+          </button>
+          {status && <p role="status">{status}</p>}
+        </section>
+      </div>
+    );
+  }
   return (
     <div className={"app " + (mode !== "index" ? "compact" : "")}>
       <aside className={nav ? "sidebar expanded" : "sidebar"}>
@@ -444,7 +681,7 @@ function App() {
             value={id}
             onChange={(e) => switchAccount(e.target.value)}
           >
-            {accounts.map((x) => (
+            {availableAccounts.map((x) => (
               <option key={x.id} value={x.id}>
                 {x.name}
               </option>
@@ -1837,155 +2074,7 @@ function App() {
           </section>
         </div>
       )}
-      {setupOpen && (
-        <div className="overlay">
-          <section
-            className="panel form dialog setup-dialog"
-            aria-label="Подключение сервисов"
-          >
-            <div className="setup-progress">
-              Подключение сервисов <span>{setupStep + 1} / 3</span>
-            </div>
-            <h2>
-              {setupStep === 0
-                ? "Яндекс Телемост"
-                : setupStep === 1
-                  ? "Kaiten"
-                  : "Выбор рабочих пространств"}
-            </h2>
-            {setupStep === 0 && (
-              <YandexAuthorization
-                disabled={a.demo || busy || !extension}
-                onAuthorize={(clientId, onCode) =>
-                  run(async () => {
-                    const { authorization } =
-                      await beginDeviceAuthorization(clientId);
-                    await onCode(
-                      authorization.userCode,
-                      authorization.verificationUrl,
-                    );
-                    const result = await waitForDeviceAuthorization(
-                      clientId,
-                      authorization,
-                    );
-                    await connectYandex(result.token, true, result.expires);
-                    setSetupStep(1);
-                  })
-                }
-              />
-            )}
-            {setupStep === 1 && (
-              <>
-                <p>
-                  Введите HTTPS-адрес организации Kaiten и персональный
-                  API-токен. Токен проверяется чтением текущего пользователя и
-                  досок.
-                </p>
-                <label>
-                  Адрес Kaiten
-                  <input
-                    placeholder="https://company.kaiten.ru"
-                    value={setupKaitenUrl}
-                    onChange={(e) => setSetupKaitenUrl(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Персональный API-токен
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    value={setupKaitenToken}
-                    onChange={(e) => setSetupKaitenToken(e.target.value)}
-                  />
-                </label>
-              </>
-            )}
-            {setupStep === 2 && (
-              <>
-                <p>
-                  Отметьте чаты Телемоста и доски Kaiten для мониторинга.
-                  Настроить выбор можно и позже в разделе «Интеграции».
-                </p>
-                <h3>Чаты Телемоста</h3>
-                {chats.map((c) => (
-                  <label className="check" key={c.key}>
-                    <input
-                      type="checkbox"
-                      checked={a.chatIds.includes(c.id)}
-                      onChange={(e) =>
-                        save({
-                          chatIds: e.target.checked
-                            ? [...a.chatIds, c.id]
-                            : a.chatIds.filter((x) => x !== c.id),
-                        })
-                      }
-                    />
-                    {c.name}
-                  </label>
-                ))}
-                <h3>Доски Kaiten</h3>
-                {boards.map((b) => (
-                  <label className="check" key={b.key}>
-                    <input
-                      type="checkbox"
-                      checked={a.boardIds.includes(b.id)}
-                      onChange={(e) =>
-                        save({
-                          boardIds: e.target.checked
-                            ? [...a.boardIds, b.id]
-                            : a.boardIds.filter((x) => x !== b.id),
-                        })
-                      }
-                    />
-                    {b.name}
-                  </label>
-                ))}
-              </>
-            )}
-            {status && <p role="status">{status}</p>}
-            <div className="suggestions">
-              <button onClick={() => setSetupOpen(false)}>Закрыть</button>
-              {setupStep === 1 && (
-                <button
-                  disabled={!setupKaitenUrl || !setupKaitenToken || busy}
-                  onClick={() =>
-                    run(async () => {
-                      await connectKaiten(setupKaitenUrl, setupKaitenToken);
-                      setSetupKaitenToken("");
-                      setSetupStep(2);
-                    })
-                  }
-                >
-                  Подключить Kaiten
-                </button>
-              )}
-              {setupStep === 2 ? (
-                <button
-                  className="primary"
-                  onClick={() => {
-                    setSetupOpen(false);
-                    setPage("home");
-                  }}
-                >
-                  Готово
-                </button>
-              ) : (
-                <button
-                  className="primary"
-                  disabled={
-                    busy ||
-                    (setupStep === 0 && !a.yandex) ||
-                    (setupStep === 1 && !a.kaiten)
-                  }
-                  onClick={() => setSetupStep(Math.min(2, setupStep + 1))}
-                >
-                  Далее
-                </button>
-              )}
-            </div>
-          </section>
-        </div>
-      )}
+      {setup}
     </div>
   );
 }
@@ -2011,7 +2100,6 @@ function YandexAuthorization({
       await onAuthorize(yandexClientId, async (code, url) => {
         setUserCode(code);
         setVerificationUrl(url);
-        return chrome.tabs.create({ url });
       });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Ошибка авторизации");
@@ -2044,7 +2132,7 @@ function YandexAuthorization({
             <input readOnly value={userCode} onFocus={(event) => event.currentTarget.select()} />
           </label>
           <button onClick={() => void chrome.tabs.create({ url: verificationUrl })}>
-            Открыть страницу подтверждения ещё раз
+            Открыть страницу подтверждения
           </button>
         </>
       )}
