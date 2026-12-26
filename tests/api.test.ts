@@ -3,7 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { newAccount } from "../src/types";
 import { db, removeAccount } from "../src/database";
 import * as yandex from "../src/integrations/yandex";
-import { beginDeviceAuthorization } from "../src/integrations/yandex/oauth";
+import {
+  beginOAuth,
+  finishOAuth,
+  pendingOAuthUrl,
+} from "../src/integrations/yandex/oauth";
 import * as kaiten from "../src/integrations/kaiten";
 import { saveVault, unlockVault, deleteVault } from "../src/security/vault";
 import { secret, setSecret, clearSecrets } from "../src/security";
@@ -14,41 +18,57 @@ function response(data: unknown) {
   });
 }
 afterEach(() => vi.unstubAllGlobals());
-describe("Yandex device authorization", () => {
-  function mockDeviceResponse(verificationUrl: string) {
+describe("Yandex PKCE authorization", () => {
+  it("keeps the authorization URL after a failed exchange and uses PKCE without a client secret", async () => {
+    const storage: Record<string, unknown> = {};
     vi.stubGlobal("chrome", {
       permissions: { request: vi.fn().mockResolvedValue(true) },
+      storage: {
+        session: {
+          get: async (key: string) => ({ [key]: storage[key] }),
+          set: async (values: Record<string, unknown>) =>
+            Object.assign(storage, values),
+          remove: async (key: string) => {
+            delete storage[key];
+          },
+        },
+      },
     });
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response({
-      device_code: "fixture-device",
-      user_code: "fixture-user",
-      verification_url: verificationUrl,
-      interval: 5,
-      expires_in: 300,
-    })));
-  }
-
-  it.each([
-    "https://ya.ru/device",
-    "https://oauth.yandex.ru/device",
-    "https://oauth.yandex.com/device",
-  ])("accepts the Yandex verification URL %s", async (url) => {
-    mockDeviceResponse(url);
-    const result = await beginDeviceAuthorization("fixture-client");
-    expect(result.authorization.verificationUrl).toBe(url);
-  });
-
-  it.each([
-    "https://ya.ru.example.com/device",
-    "http://ya.ru/device",
-    "https://ya.ru:8443/device",
-    "https://ya.ru/other",
-    "https://user@ya.ru/device",
-  ])("rejects an untrusted verification URL %s", async (url) => {
-    mockDeviceResponse(url);
-    await expect(beginDeviceAuthorization("fixture-client")).rejects.toThrow(
-      "Яндекс вернул неизвестный адрес авторизации",
+    const mock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ error: "invalid_grant" }, { status: 400 }),
+      )
+      .mockResolvedValueOnce(
+        response({ access_token: "fixture-token", expires_in: 300 }),
+      );
+    vi.stubGlobal("fetch", mock);
+    const url = new URL(await beginOAuth("fixture-account", "fixture-client"));
+    expect(url.origin + url.pathname).toBe("https://oauth.yandex.ru/authorize");
+    expect(url.searchParams.get("redirect_uri")).toBe(
+      "https://oauth.yandex.ru/verification_code",
     );
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(mock).not.toHaveBeenCalled();
+    await expect(finishOAuth("fixture-account", "1111111")).rejects.toThrow(
+      "invalid_grant",
+    );
+    expect(await pendingOAuthUrl("fixture-account")).toBe(url.href);
+    const result = await finishOAuth("fixture-account", "2222222");
+    expect(result.token).toBe("fixture-token");
+    const params = new URLSearchParams(mock.mock.calls[1][1].body);
+    expect(params.get("grant_type")).toBe("authorization_code");
+    expect(params.get("code")).toBe("2222222");
+    expect(params.has("client_secret")).toBe(false);
+    const verifier = params.get("code_verifier")!;
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(verifier),
+    );
+    expect(url.searchParams.get("code_challenge")).toBe(
+      Buffer.from(digest).toString("base64url"),
+    );
+    expect(await pendingOAuthUrl("fixture-account")).toBe("");
   });
 });
 describe("official API fixture contracts", () => {

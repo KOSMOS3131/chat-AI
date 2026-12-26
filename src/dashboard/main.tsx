@@ -44,8 +44,9 @@ import { grant, setSecret, clearSecrets, secret } from "../security";
 import { saveVault, unlockVault, deleteVault } from "../security/vault";
 import * as yandex from "../integrations/yandex";
 import {
-  beginDeviceAuthorization,
-  waitForDeviceAuthorization,
+  beginOAuth,
+  finishOAuth,
+  pendingOAuthUrl,
   yandexClientId,
 } from "../integrations/yandex/oauth";
 import * as kaiten from "../integrations/kaiten";
@@ -489,23 +490,13 @@ function App() {
         </h2>
         {setupStep === 0 && (
           <YandexAuthorization
+            key={id}
+            accountId={id}
             disabled={a.demo || busy || !extension}
-            onAuthorize={(clientId, onCode) =>
-              run(async () => {
-                const { authorization } =
-                  await beginDeviceAuthorization(clientId);
-                await onCode(
-                  authorization.userCode,
-                  authorization.verificationUrl,
-                );
-                const result = await waitForDeviceAuthorization(
-                  clientId,
-                  authorization,
-                );
-                await connectYandex(result.token, true, result.expires);
-                setSetupStep(1);
-              })
-            }
+            onAuthorized={async (token, expires) => {
+              await connectYandex(token, true, expires);
+              setSetupStep(1);
+            }}
           />
         )}
         {setupStep === 1 && (
@@ -1087,25 +1078,11 @@ function App() {
                           Как получить токен ↗
                         </a>
                         <YandexAuthorization
+                          key={id}
+                          accountId={id}
                           disabled={a.demo || busy || !extension}
-                          onAuthorize={(clientId, onCode) =>
-                            run(async () => {
-                              const { authorization } =
-                                await beginDeviceAuthorization(clientId);
-                              await onCode(
-                                authorization.userCode,
-                                authorization.verificationUrl,
-                              );
-                              const result = await waitForDeviceAuthorization(
-                                clientId,
-                                authorization,
-                              );
-                              await connectYandex(
-                                result.token,
-                                true,
-                                result.expires,
-                              );
-                            })
+                          onAuthorized={(token, expires) =>
+                            connectYandex(token, true, expires)
                           }
                         />
                       </>
@@ -2079,61 +2056,111 @@ function App() {
   );
 }
 function YandexAuthorization({
+  accountId,
   disabled,
-  onAuthorize,
+  onAuthorized,
 }: {
+  accountId: string;
   disabled: boolean;
-  onAuthorize: (
-    clientId: string,
-    onCode: (code: string, url: string) => Promise<unknown>,
-  ) => Promise<unknown>;
+  onAuthorized: (token: string, expires: number) => Promise<unknown>;
 }) {
-  const [userCode, setUserCode] = useState("");
+  const [code, setCode] = useState("");
   const [verificationUrl, setVerificationUrl] = useState("");
-  const [waiting, setWaiting] = useState(false);
+  const [restoring, setRestoring] = useState(extension);
+  const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  useEffect(() => {
+    if (!extension) return;
+    let active = true;
+    void pendingOAuthUrl(accountId)
+      .then((url) => {
+        if (active) setVerificationUrl(url);
+      })
+      .catch(() => {
+        if (active) setError("Не удалось восстановить авторизацию");
+      })
+      .finally(() => {
+        if (active) setRestoring(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [accountId]);
   async function authorize() {
-    setWaiting(true);
-    setUserCode("");
+    setWorking(true);
+    setCode("");
     setError("");
     try {
-      await onAuthorize(yandexClientId, async (code, url) => {
-        setUserCode(code);
-        setVerificationUrl(url);
-      });
+      setVerificationUrl(await beginOAuth(accountId, yandexClientId));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Ошибка авторизации");
     } finally {
-      setWaiting(false);
+      setWorking(false);
+    }
+  }
+  async function confirm() {
+    setWorking(true);
+    setError("");
+    try {
+      const result = await finishOAuth(accountId, code);
+      await onAuthorized(result.token, result.expires);
+      setVerificationUrl("");
+      setCode("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Ошибка авторизации");
+    } finally {
+      setWorking(false);
     }
   }
   return (
     <div className="yandex-auth">
       <h3>Войти через Яндекс</h3>
       <p className="muted">
-        OAuth-приложение владельца уже настроено. Нажмите кнопку, затем
-        отсканируйте QR и подтвердите доступ на странице Яндекса.
+        Откройте QR-код, подтвердите доступ на странице Яндекса и введите
+        полученный там код подтверждения в расширении.
       </p>
       <button
         className="primary"
-        disabled={disabled || waiting}
+        disabled={disabled || working || restoring}
         onClick={() => void authorize()}
       >
-        {waiting ? "Ожидаем подтверждения Яндекса…" : "Авторизоваться в Яндексе"}
+        {verificationUrl ? "Начать заново" : "Авторизоваться в Яндексе"}
       </button>
-      {userCode && waiting && (
+      {verificationUrl && (
         <>
-          <div className="yandex-qr" aria-label="QR-код для страницы авторизации Яндекса">
-            <QRCodeSVG value={verificationUrl} size={180} level="M" />
+          <div
+            className="yandex-qr"
+            aria-label="QR-код для страницы авторизации Яндекса"
+          >
+            <QRCodeSVG value={verificationUrl} size={240} level="M" marginSize={4} />
             <span>Отсканируйте, чтобы открыть страницу Яндекса</span>
           </div>
-          <label>
-            Введите этот код на странице Яндекса
-            <input readOnly value={userCode} onFocus={(event) => event.currentTarget.select()} />
-          </label>
-          <button onClick={() => void chrome.tabs.create({ url: verificationUrl })}>
+          <button
+            disabled={working}
+            onClick={() => void chrome.tabs.create({ url: verificationUrl })}
+          >
             Открыть страницу подтверждения
           </button>
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            void confirm();
+          }}>
+            <label>
+              Код подтверждения от Яндекса
+              <input
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                autoComplete="off"
+                inputMode="numeric"
+              />
+            </label>
+            <button
+              className="primary"
+              disabled={disabled || working || !code.trim()}
+            >
+              {working ? "Проверяем код…" : "Подтвердить код"}
+            </button>
+          </form>
         </>
       )}
       {error && <p role="alert">{error}</p>}

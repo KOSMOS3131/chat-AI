@@ -24,52 +24,51 @@ test("MV3 required authorization and demo workflow", async () => {
     await expect(
       page.getByRole("button", { name: "Закрыть", exact: true }),
     ).toHaveCount(0);
-    await page.evaluate(() => {
-      chrome.permissions.request = (async () =>
-        true) as typeof chrome.permissions.request;
-      let approved = false;
-      window.addEventListener("fixture-approve", () => {
-        approved = true;
+    const mockApis = () =>
+      page.evaluate(() => {
+        chrome.permissions.request = (async () =>
+          true) as typeof chrome.permissions.request;
+        window.fetch = async (input, init) => {
+          const url = new URL(String(input));
+          if (url.pathname === "/token") {
+            const params = new URLSearchParams(init?.body as URLSearchParams);
+            if (
+              params.get("grant_type") !== "authorization_code" ||
+              !params.get("code_verifier") ||
+              params.has("client_secret")
+            )
+              throw Error("Unexpected token exchange");
+            return params.get("code") === "2222222"
+              ? Response.json({
+                  access_token: "fixture-token",
+                  expires_in: 300,
+                })
+              : Response.json(
+                  { error: "invalid_grant", error_description: "Invalid code" },
+                  { status: 400 },
+                );
+          }
+          if (url.pathname.endsWith("/chats"))
+            return Response.json({ items: [] });
+          if (url.pathname.endsWith("/users/current"))
+            return Response.json({ id: 1 });
+          if (url.pathname.endsWith("/spaces")) return Response.json([]);
+          throw Error("Unexpected fixture request");
+        };
       });
-      window.fetch = async (input) => {
-        const url = new URL(String(input));
-        if (url.pathname === "/device/code")
-          return Response.json({
-            device_code: "fixture-device",
-            user_code: "fixture-user",
-            verification_url: "https://ya.ru/device",
-            interval: 1,
-            expires_in: 300,
-          });
-        if (url.pathname === "/token")
-          return approved
-            ? Response.json({ access_token: "fixture-token", expires_in: 300 })
-            : Response.json(
-                { error: "authorization_pending" },
-                { status: 400 },
-              );
-        if (url.pathname.endsWith("/chats"))
-          return Response.json({ items: [] });
-        if (url.pathname.endsWith("/users/current"))
-          return Response.json({ id: 1 });
-        if (url.pathname.endsWith("/spaces")) return Response.json([]);
-        throw Error("Unexpected fixture request");
-      };
-    });
+    await mockApis();
     await page
       .getByRole("button", { name: "Авторизоваться в Яндексе" })
       .click();
-    await expect(
-      page.getByLabel("Введите этот код на странице Яндекса"),
-    ).toHaveValue("fixture-user");
+    const qr = page.getByLabel("QR-код для страницы авторизации Яндекса");
+    const code = page.getByLabel("Код подтверждения от Яндекса");
+    await expect(qr).toBeVisible();
     const anotherTab = await context.newPage();
     await anotherTab.goto("about:blank");
     await anotherTab.bringToFront();
     await page.waitForTimeout(11000);
     await page.bringToFront();
-    await expect(
-      page.getByLabel("Введите этот код на странице Яндекса"),
-    ).toHaveValue("fixture-user");
+    await expect(qr).toBeVisible();
     await expect(page.locator("nav")).toHaveCount(0);
     const popup = await context.newPage();
     await popup.goto("chrome-extension://" + id + "/popup.html");
@@ -77,14 +76,19 @@ test("MV3 required authorization and demo workflow", async () => {
       popup.getByRole("button", { name: "Открыть авторизацию" }),
     ).toBeVisible();
     await expect(popup.locator("nav")).toHaveCount(0);
-    await expect(
-      page.getByLabel("Введите этот код на странице Яндекса"),
-    ).toHaveValue("fixture-user");
+    await expect(qr).toBeVisible();
     await popup.close();
     await anotherTab.close();
-    await page.evaluate(() =>
-      window.dispatchEvent(new Event("fixture-approve")),
-    );
+    await code.fill("1111111");
+    await page.getByRole("button", { name: "Подтвердить код" }).click();
+    await expect(page.getByRole("alert")).toHaveText("Invalid code");
+    await expect(qr).toBeVisible();
+    await expect(page.locator("nav")).toHaveCount(0);
+    await page.reload();
+    await expect(qr).toBeVisible();
+    await mockApis();
+    await code.fill("2222222");
+    await page.getByRole("button", { name: "Подтвердить код" }).click();
     await expect(
       page.getByRole("heading", { name: "Kaiten", exact: true }),
     ).toBeVisible();
