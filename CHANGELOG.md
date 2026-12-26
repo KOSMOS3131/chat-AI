@@ -1,3 +1,7 @@
+# 0.1.14
+
+- Исправлена зависимость нативной сборки Tauri.
+
 # 0.1.13
 
 - Добавлена desktop-версия на Tauri для Windows и macOS (Intel и Apple Silicon).
