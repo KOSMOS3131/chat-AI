@@ -53,7 +53,8 @@ ad-hoc без нотарификации. macOS может потребоват�
 ## Публикация
 
 1. Обновите версию в package.json, package-lock.json, манифестах расширения
-   и src-tauri/Cargo.toml, затем создайте тег vX.Y.Z этой версии.
+   и src-tauri/Cargo.toml, добавьте запись в CHANGELOG.md и актуализируйте
+   ссылки на скачивание в README.md. Затем создайте тег vX.Y.Z этой версии.
 2. При отправке тега в GitHub workflow собирает ZIP расширения,
    EXE для Windows x64, DMG для Apple Silicon и Intel Mac, подписанные
    пакеты обновления и общий latest.json.
