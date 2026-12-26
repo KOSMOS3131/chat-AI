@@ -2026,26 +2026,22 @@ function YandexAuthorization({
     <div className="yandex-auth">
       <h3>Войти через Яндекс</h3>
       <p className="muted">
-        Укажите ClientID OAuth-приложения с доступом telemost-api:chats.read. После
-        подтверждения на странице Яндекса Телемост подключится автоматически.
+        Нужен общий ClientID OAuth-приложения владельца расширения с доступом
+        telemost-api:chats.read. Пользователю не нужно создавать своё приложение
+        или указывать Яндекс ID.
       </p>
       <label>
-        ClientID
+        ClientID приложения владельца
         <input
           value={clientId}
           onChange={(event) => setClientId(event.target.value)}
           autoComplete="off"
         />
       </label>
-      <a
-        href="https://oauth.yandex.ru/client/new/"
-        target="_blank"
-        rel="noreferrer"
-      >
-        Создать OAuth-приложение и взять ClientID ↗
-      </a>
       <p className="muted">
-        Сначала вставьте ClientID выше. После нажатия кнопки QR появится здесь.
+        Владелец приложения передаёт общий ClientID. Его достаточно ввести один
+        раз на этой установке; ваш Яндекс ID и пароль не нужны. После нажатия
+        кнопки QR появится здесь.
       </p>
       <button
         className="primary"
@@ -2056,7 +2052,7 @@ function YandexAuthorization({
           ? "Ожидаем подтверждения Яндекса…"
           : clientId.trim()
             ? "Авторизоваться в Яндексе"
-            : "Сначала введите ClientID"}
+            : "Нужен ClientID владельца"}
       </button>
       {userCode && waiting && (
         <>
