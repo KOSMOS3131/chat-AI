@@ -20,6 +20,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   RefreshCw,
+  Download,
   Search,
   PanelRight,
   Plus,
@@ -92,6 +93,12 @@ function App() {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState("");
+  const [updateRelease, setUpdateRelease] = useState<{
+    version: string;
+    url: string;
+  }>();
   const [nav, setNav] = useState(false);
   const accounts = useLiveQuery(() => db.accounts.toArray(), []) || [];
   const a = accounts.find((a) => a.id === active) || accounts[0];
@@ -173,6 +180,60 @@ function App() {
       setStatus(e instanceof Error ? e.message : "Ошибка операции");
     } finally {
       setBusy(false);
+    }
+  }
+  async function checkForUpdates() {
+    setUpdateBusy(true);
+    setUpdateMessage("");
+    setUpdateRelease(undefined);
+    try {
+      if (!extension) throw Error("Проверка доступна в установленном расширении");
+      const origin = "https://api.github.com/*";
+      const granted = await chrome.permissions.request({ origins: [origin] });
+      if (!granted) throw Error("Разрешите доступ к GitHub для проверки релизов");
+      const response = await fetch(
+        "https://api.github.com/repos/KOSMOS3131/chat-AI/releases/latest",
+        { headers: { Accept: "application/vnd.github+json" } },
+      );
+      if (response.status === 404) {
+        setUpdateMessage("Релизы пока не опубликованы на GitHub.");
+        return;
+      }
+      if (!response.ok) throw Error(`GitHub вернул ошибку ${response.status}`);
+      const release = (await response.json()) as {
+        tag_name: string;
+        html_url: string;
+        assets: { name: string; browser_download_url: string }[];
+      };
+      const version = release.tag_name.replace(/^v/, "");
+      const parts = (value: string) => value.split(".").map(Number);
+      const currentParts = parts(chrome.runtime.getManifest().version);
+      const latestParts = parts(version);
+      const newer = latestParts.some((part, index) => {
+        for (let i = 0; i < index; i++) {
+          if (latestParts[i] !== currentParts[i]) return false;
+        }
+        return part > (currentParts[index] || 0);
+      });
+      if (!newer) {
+        setUpdateMessage(`Установлена последняя версия (${version}).`);
+        return;
+      }
+      const asset = release.assets.find(
+        (item) => item.name === `AIChatManager-${release.tag_name}.zip`,
+      );
+      if (!asset) {
+        setUpdateMessage(`Найдена версия ${version}, но ZIP ещё не приложен к релизу.`);
+        return;
+      }
+      setUpdateRelease({ version, url: asset.browser_download_url });
+      setUpdateMessage(`Доступна новая версия ${version}.`);
+    } catch (error) {
+      setUpdateMessage(
+        error instanceof Error ? error.message : "Не удалось проверить обновления.",
+      );
+    } finally {
+      setUpdateBusy(false);
     }
   }
   const save = (patch: Partial<Account>) =>
@@ -1324,6 +1385,28 @@ function App() {
                         }}
                       />
                     </label>
+                  </section>
+                  <section className="panel form">
+                    <h2>Обновление расширения</h2>
+                    <p className="muted">
+                      Установленная версия: {extension ? chrome.runtime.getManifest().version : "0.1.0"}
+                    </p>
+                    <button disabled={updateBusy} onClick={() => void checkForUpdates()}>
+                      <RefreshCw size={16} />
+                      {updateBusy ? "Проверяем…" : "Проверить обновления"}
+                    </button>
+                    {updateMessage && <p role="status">{updateMessage}</p>}
+                    {updateRelease && (
+                      <button
+                        className="primary"
+                        onClick={() => void chrome.tabs.create({ url: updateRelease.url })}
+                      >
+                        <Download size={16} /> Скачать версию {updateRelease.version}
+                      </button>
+                    )}
+                    <p className="muted">
+                      После скачивания распакуйте архив и обновите расширение на странице расширений браузера.
+                    </p>
                   </section>
                 </div>
               )}
