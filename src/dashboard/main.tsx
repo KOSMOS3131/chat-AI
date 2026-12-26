@@ -2037,12 +2037,26 @@ function YandexAuthorization({
           autoComplete="off"
         />
       </label>
+      <a
+        href="https://oauth.yandex.ru/client/new/"
+        target="_blank"
+        rel="noreferrer"
+      >
+        Создать OAuth-приложение и взять ClientID ↗
+      </a>
+      <p className="muted">
+        Сначала вставьте ClientID выше. После нажатия кнопки QR появится здесь.
+      </p>
       <button
         className="primary"
         disabled={disabled || waiting || !clientId.trim()}
         onClick={() => void authorize()}
       >
-        {waiting ? "Ожидаем подтверждения Яндекса…" : "Авторизоваться в Яндексе"}
+        {waiting
+          ? "Ожидаем подтверждения Яндекса…"
+          : clientId.trim()
+            ? "Авторизоваться в Яндексе"
+            : "Сначала введите ClientID"}
       </button>
       {userCode && waiting && (
         <>
