@@ -180,6 +180,7 @@ function App() {
   const [cardComments, setCardComments] = useState<
     { id: number; text: string }[]
   >([]);
+  const [taskRole, setTaskRole] = useState<kaiten.TaskRole>("any");
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState("");
   const [days, setDays] = useState(1);
@@ -244,6 +245,7 @@ function App() {
   function switchAccount(id: string) {
     setActive(id);
     localStorage.setItem("active", id);
+    setTaskRole("any");
     setResult("");
   }
   async function run(fn: () => Promise<unknown>) {
@@ -354,13 +356,17 @@ function App() {
     setPage(p);
     setNav(false);
     setSearch("");
+    setTaskRole("any");
   }
   const open = messages.filter((m) => !m.resolved);
   const myTasks = a ? cards.filter((card) => kaiten.isMyTask(a, card)) : [];
+  const visibleTasks = a ? myTasks.filter((card) =>
+    kaiten.isMyTask(a, card, taskRole) && (page !== "overdue" || overdue(card))
+  ) : [];
   const taskDataNeedsSync =
     !!a && !a.demo && !!a.kaiten &&
     (!a.profile.kaitenId.trim() ||
-      cards.some((card) => card.responsibleId === undefined));
+      cards.some((card) => !card.done && (card.responsibleId === undefined || card.participantIds === undefined)));
   const taskLink = (card: Card) => {
     const url = a && kaiten.cardUrl(a, card, boards.find((board) => board.id === card.boardId));
     return (
@@ -1062,10 +1068,17 @@ function App() {
               {["tasks", "kaiten", "overdue"].includes(page) && (
                 <section className="panel">
                   {taskDataNeedsSync && (
-                    <p className="muted">Обновите синхронизацию с Kaiten для загрузки актуальных ответственных и ссылок.</p>
+                    <p className="muted">Обновите синхронизацию с Kaiten для загрузки актуальных ответственных, участников и ссылок.</p>
                   )}
-                  {(page === "kaiten" ? cards : page === "overdue" ? myTasks.filter(overdue) : myTasks)
-                    .map((c) => (
+                  <div className="panel-head">
+                    <select aria-label="Роль в задаче" value={taskRole} onChange={(e) => setTaskRole(e.target.value as kaiten.TaskRole)}>
+                      <option value="any">Ответственный или участник</option>
+                      <option value="responsible">Ответственный</option>
+                      <option value="participant">Участник</option>
+                    </select>
+                  </div>
+                  {visibleTasks.length === 0 && <div className="empty">Нет задач по выбранному фильтру</div>}
+                  {visibleTasks.map((c) => (
                       <div className="task" key={c.key}>
                         <span
                           className={"task-dot " + (overdue(c) ? "red" : "")}
@@ -1075,11 +1088,7 @@ function App() {
                           <small>
                             #{c.id} ·{" "}
                             {c.due ? fmt(Date.parse(c.due)) : "Без срока"} ·{" "}
-                            {c.done
-                              ? "Готово"
-                              : c.blocked
-                                ? "Заблокировано"
-                                : "В работе"}
+                            {c.blocked ? "Заблокировано" : "В работе"}
                           </small>
                           {taskLink(c)}
                         </div>

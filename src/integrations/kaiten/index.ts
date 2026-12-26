@@ -34,19 +34,19 @@ const normalize = (a: Account, c: RawCard, spaceId?: number): Card => ({
   responsibleId: c.members
     ? (c.members.find((member) => member.type === 2)?.id ?? null)
     : (c.responsible_id ?? null),
+  participantIds: c.members?.filter((member) => member.type === 1).map((member) => member.id) ?? [],
   spaceId:
     c.board?.spaces?.find((space) => space.primary_path)?.id ??
     c.board?.spaces?.[0]?.id ??
     spaceId,
 });
-export function isMyTask(a: Account, card: Card) {
-  return (
-    !card.done &&
-    (a.demo ||
-      (!!a.profile.kaitenId.trim() &&
-        card.responsibleId != null &&
-        String(card.responsibleId) === a.profile.kaitenId.trim()))
-  );
+export type TaskRole = "any" | "responsible" | "participant";
+export function isMyTask(a: Account, card: Card, role: TaskRole = "any") {
+  if (card.done) return false;
+  const userId = a.profile.kaitenId.trim();
+  const responsible = a.demo || (!!userId && card.responsibleId != null && String(card.responsibleId) === userId);
+  const participant = !!userId && !!card.participantIds?.some((id) => String(id) === userId);
+  return (role !== "participant" && responsible) || (role !== "responsible" && participant);
 }
 export function cardUrl(a: Account, card: Card, board?: Board) {
   const spaceId = card.spaceId ?? board?.spaceId;

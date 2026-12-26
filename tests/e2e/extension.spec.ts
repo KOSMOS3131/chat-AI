@@ -122,9 +122,11 @@ test("MV3 required authorization and demo workflow", async ({}, testInfo) => {
         const accounts = tx.objectStore("accounts").getAll();
         accounts.onsuccess = () => {
           const account = accounts.result.find((item) => !item.demo);
-          for (const [id, title, responsibleId] of [
-            [11, "Моя карточка", 1],
-            [12, "Чужая карточка", 2],
+          for (const [id, title, responsibleId, done, participantIds] of [
+            [11, "Моя карточка", 1, false, []],
+            [12, "Чужая карточка", 2, false, []],
+            [13, "Завершённая карточка", 1, true, [1]],
+            [14, "Карточка участника", 2, false, [1]],
           ]) {
             tx.objectStore("cards").put({
               key: account.id + ":" + id,
@@ -132,10 +134,11 @@ test("MV3 required authorization and demo workflow", async ({}, testInfo) => {
               id,
               title,
               responsibleId,
+              participantIds,
               spaceId: 9,
               boardId: 1,
               columnId: 2,
-              done: false,
+              done,
               due: "",
               blocked: false,
               priority: 0,
@@ -154,7 +157,7 @@ test("MV3 required authorization and demo workflow", async ({}, testInfo) => {
       0,
     );
     await expect(
-      page.getByRole("link", { name: "Открыть в Kaiten" }),
+      page.locator(".task").filter({ hasText: "Моя карточка" }).getByRole("link", { name: "Открыть в Kaiten" }),
     ).toHaveAttribute(
       "href",
       "https://fixture.kaiten.ru/space/9/boards/card/11",
@@ -168,7 +171,7 @@ test("MV3 required authorization and demo workflow", async ({}, testInfo) => {
       0,
     );
     await expect(
-      page.getByRole("link", { name: "Открыть в Kaiten" }),
+      page.locator(".task").filter({ hasText: "Моя карточка" }).getByRole("link", { name: "Открыть в Kaiten" }),
     ).toHaveAttribute(
       "href",
       "https://fixture.kaiten.ru/space/9/boards/card/11",
@@ -179,10 +182,21 @@ test("MV3 required authorization and demo workflow", async ({}, testInfo) => {
       .click();
     await expect(
       page.getByText("Чужая карточка", { exact: true }),
-    ).toBeVisible();
+    ).toHaveCount(0);
+    await expect(page.getByText("Карточка участника", { exact: true })).toBeVisible();
+    await expect(page.getByText("Моя карточка", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Завершённая карточка", { exact: true }),
+    ).toHaveCount(0);
     await expect(
       page.getByRole("link", { name: "Открыть в Kaiten" }),
     ).toHaveCount(2);
+    await page.getByLabel("Роль в задаче").selectOption("participant");
+    await expect(page.getByText("Карточка участника", { exact: true })).toBeVisible();
+    await expect(page.getByText("Моя карточка", { exact: true })).toHaveCount(0);
+    await page.getByLabel("Роль в задаче").selectOption("responsible");
+    await expect(page.getByText("Моя карточка", { exact: true })).toBeVisible();
+    await expect(page.getByText("Карточка участника", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Настройки", exact: true }).click();
     await page
       .getByRole("button", { name: "Открыть демо", exact: true })

@@ -132,7 +132,7 @@ describe("official API fixture contracts", () => {
     expect(await secret(id, "kaiten")).toBeUndefined();
     await removeAccount(id);
   });
-  it("identifies assigned Kaiten tasks and links to their actual spaces", async () => {
+  it("identifies responsible users and participants in active Kaiten tasks and links to their actual spaces", async () => {
     const account = newAccount("fixture");
     account.kaiten = "https://test.kaiten.ru";
     account.profile.kaitenId = "7";
@@ -168,7 +168,9 @@ describe("official API fixture contracts", () => {
       cards
         .filter((card) => kaiten.isMyTask(account, card))
         .map((card) => card.id),
-    ).toEqual([11, 15]);
+    ).toEqual([11, 12, 15]);
+    expect(cards.filter((card) => kaiten.isMyTask(account, card, "responsible")).map((card) => card.id)).toEqual([11, 15]);
+    expect(cards.filter((card) => kaiten.isMyTask(account, card, "participant")).map((card) => card.id)).toEqual([12]);
     expect(kaiten.cardUrl(account, cards[0])).toBe(
       "https://test.kaiten.ru/space/9/boards/card/11",
     );

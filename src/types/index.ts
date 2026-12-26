@@ -107,6 +107,7 @@ export interface Card {
   priority: number;
   ownerId?: number;
   responsibleId?: number | null;
+  participantIds?: number[];
   spaceId?: number;
 }
 export interface Notice {
