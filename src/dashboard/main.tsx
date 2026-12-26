@@ -46,6 +46,7 @@ import * as yandex from "../integrations/yandex";
 import {
   beginDeviceAuthorization,
   waitForDeviceAuthorization,
+  yandexClientId,
 } from "../integrations/yandex/oauth";
 import * as kaiten from "../integrations/kaiten";
 import { answer } from "../ai";
@@ -1998,9 +1999,6 @@ function YandexAuthorization({
     onCode: (code: string, url: string) => Promise<unknown>,
   ) => Promise<unknown>;
 }) {
-  const [clientId, setClientId] = useState(
-    () => localStorage.getItem("yandex-client-id") || "",
-  );
   const [userCode, setUserCode] = useState("");
   const [verificationUrl, setVerificationUrl] = useState("");
   const [waiting, setWaiting] = useState(false);
@@ -2009,9 +2007,8 @@ function YandexAuthorization({
     setWaiting(true);
     setUserCode("");
     setError("");
-    localStorage.setItem("yandex-client-id", clientId.trim());
     try {
-      await onAuthorize(clientId, async (code, url) => {
+      await onAuthorize(yandexClientId, async (code, url) => {
         setUserCode(code);
         setVerificationUrl(url);
         return chrome.tabs.create({ url });
@@ -2026,33 +2023,15 @@ function YandexAuthorization({
     <div className="yandex-auth">
       <h3>Войти через Яндекс</h3>
       <p className="muted">
-        Нужен общий ClientID OAuth-приложения владельца расширения с доступом
-        telemost-api:chats.read. Пользователю не нужно создавать своё приложение
-        или указывать Яндекс ID.
-      </p>
-      <label>
-        ClientID приложения владельца
-        <input
-          value={clientId}
-          onChange={(event) => setClientId(event.target.value)}
-          autoComplete="off"
-        />
-      </label>
-      <p className="muted">
-        Владелец приложения передаёт общий ClientID. Его достаточно ввести один
-        раз на этой установке; ваш Яндекс ID и пароль не нужны. После нажатия
-        кнопки QR появится здесь.
+        OAuth-приложение владельца уже настроено. Нажмите кнопку, затем
+        отсканируйте QR и подтвердите доступ на странице Яндекса.
       </p>
       <button
         className="primary"
-        disabled={disabled || waiting || !clientId.trim()}
+        disabled={disabled || waiting}
         onClick={() => void authorize()}
       >
-        {waiting
-          ? "Ожидаем подтверждения Яндекса…"
-          : clientId.trim()
-            ? "Авторизоваться в Яндексе"
-            : "Нужен ClientID владельца"}
+        {waiting ? "Ожидаем подтверждения Яндекса…" : "Авторизоваться в Яндексе"}
       </button>
       {userCode && waiting && (
         <>

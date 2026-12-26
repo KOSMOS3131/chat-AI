@@ -1,5 +1,6 @@
 import { origin } from "./index";
 const authOrigin = "https://oauth.yandex.ru";
+export const yandexClientId = "9a57320cc32042b0b2268dc6bbddd0f9";
 const base64url = (value: Uint8Array) =>
   btoa(String.fromCharCode(...value))
     .replaceAll("+", "-")
