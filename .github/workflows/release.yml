@@ -4,51 +4,82 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag
+        required: true
+        type: string
+      macos_only:
+        description: Resume macOS builds for a draft with Windows assets
+        default: false
+        type: boolean
 
 permissions:
   contents: write
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   release:
     runs-on: ubuntu-latest
     outputs:
-      release_id: ${{ steps.draft.outputs.id }}
+      release_id: ${{ steps.draft.outputs.id || steps.resume.outputs.id }}
+      targets: ${{ steps.targets.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - name: Validate release version
-        run: node -e "if ('v' + require('./package.json').version !== process.env.GITHUB_REF_NAME) process.exit(1)"
+        run: node -e "if ('v' + require('./package.json').version !== process.env.RELEASE_TAG) process.exit(1)"
       - run: npm run build
       - run: npm test
+      - name: Select build targets
+        id: targets
+        env:
+          MACOS_ONLY: ${{ inputs.macos_only || false }}
+        run: |
+          node -e 'const fs=require("fs"); const targets=[{os:"macos-15-intel",target:"aarch64-apple-darwin"},{os:"macos-15-intel",target:"x86_64-apple-darwin"}]; if(process.env.MACOS_ONLY!=="true") targets.unshift({os:"windows-latest",target:"x86_64-pc-windows-msvc"}); fs.appendFileSync(process.env.GITHUB_OUTPUT,"matrix="+JSON.stringify(targets)+"\n")'
       - name: Package extension
-        run: cd dist && zip -r "../AIChatManager-${GITHUB_REF_NAME}.zip" .
+        if: ${{ !inputs.macos_only }}
+        run: cd dist && zip -r "../AIChatManager-${RELEASE_TAG}.zip" .
       - name: Create draft release
+        if: ${{ !inputs.macos_only }}
         id: draft
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.RELEASE_TAG }}
           draft: true
           generate_release_notes: true
-          files: AIChatManager-${{ github.ref_name }}.zip
+          files: AIChatManager-${{ env.RELEASE_TAG }}.zip
+      - name: Resume existing draft release
+        if: ${{ inputs.macos_only }}
+        id: resume
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | jq -c --arg tag "$RELEASE_TAG" 'flatten | map(select(.tag_name == $tag and .draft)) | first')"
+          test "$release" != "null"
+          echo "$release" | jq -e '(.assets | any(.name == "latest.json")) and (.assets | any(.name | endswith("-setup.exe"))) and (.assets | any(.name | endswith("-setup.exe.sig")))' > /dev/null
+          echo "id=$(echo "$release" | jq -r '.id')" >> "$GITHUB_OUTPUT"
 
   desktop:
     needs: release
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-          - os: macos-15
-            target: aarch64-apple-darwin
-          - os: macos-15
-            target: x86_64-apple-darwin
+        include: ${{ fromJSON(needs.release.outputs.targets) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -89,7 +120,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.release.outputs.release_id }}
-          tagName: ${{ github.ref_name }}
+          tagName: ${{ env.RELEASE_TAG }}
           releaseDraft: true
           args: --target ${{ matrix.target }}
           uploadUpdaterJson: true
@@ -103,9 +134,11 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
       - name: Validate all updater platforms
         run: |
-          gh release download "$GITHUB_REF_NAME" --pattern latest.json
-          node -e "const p=require('./latest.json'); if ('v'+p.version!==process.env.GITHUB_REF_NAME) throw Error('Version mismatch'); for(const platform of ['windows-x86_64','darwin-aarch64','darwin-x86_64']) if(!p.platforms?.[platform]?.url || !p.platforms[platform].signature) throw Error('Missing signed asset: '+platform)"
+          gh release download "$RELEASE_TAG" --pattern latest.json
+          node -e "const p=require('./latest.json'); if ('v'+p.version!==process.env.RELEASE_TAG) throw Error('Version mismatch'); for(const platform of ['windows-x86_64','darwin-aarch64','darwin-x86_64']) if(!p.platforms?.[platform]?.url || !p.platforms[platform].signature) throw Error('Missing signed asset: '+platform)"
       - name: Publish complete release
-        run: gh release edit "$GITHUB_REF_NAME" --draft=false
+        run: gh release edit "$RELEASE_TAG" --draft=false
