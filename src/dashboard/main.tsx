@@ -53,6 +53,7 @@ import * as kaiten from "../integrations/kaiten";
 import { answer } from "../ai";
 import { report, csv, markdown, download } from "../reports";
 import { badge } from "../notifications";
+import { hasDirectMention } from "../monitoring/classify";
 import "./style.css";
 const mode = document.body.dataset.mode || "index";
 const extension = !!globalThis.chrome?.runtime?.id;
@@ -319,8 +320,9 @@ function App() {
     .filter(
       (m) =>
         (page === "home" ||
-          page === "messages" ||
-          (m.category.includes(page as never) && !m.resolved)) &&
+          (page === "messages"
+            ? !!a && !m.own && hasDirectMention(m.text, a.profile)
+            : m.category.includes(page as never) && !m.resolved)) &&
         (!unreadOnly || page !== "messages" || m.unread) &&
         (!search ||
           [m.text, m.author, m.chatName]
@@ -876,7 +878,7 @@ function App() {
                           className="text-button"
                           onClick={() => navigate("messages")}
                         >
-                          Все сообщения →
+                          Мои @-упоминания →
                         </button>
                       </div>
                       {messageList(filtered.slice(0, 5))}
@@ -964,6 +966,12 @@ function App() {
                       </label>
                     )}
                   </div>
+                  {page === "messages" && !a.profile.login.trim() && (
+                    <p className="muted">
+                      Укажите свой логин в личном профиле, чтобы видеть
+                      сообщения с @-упоминаниями.
+                    </p>
+                  )}
                   {messageList(filtered)}
                 </section>
               )}

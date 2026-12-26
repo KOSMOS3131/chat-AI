@@ -1,4 +1,18 @@
 import type { Message, Profile, Category } from "../types";
+const escape = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export function hasDirectMention(text: string, profile: Profile): boolean {
+  const login = profile.login.trim().replace(/^@/, "");
+  if (!login) return false;
+  return new RegExp(
+    "(^|[^\\p{L}\\p{N}_.+@-])@" +
+      escape(login) +
+      "(?=$|[^\\p{L}\\p{N}_.@-]|\\.(?![\\p{L}\\p{N}_-]))",
+    "iu",
+  ).test(text);
+}
+
 export function classify(
   text: string,
   profile: Profile,
@@ -19,20 +33,13 @@ export function classify(
     .flatMap((x) => x.split(","))
     .map((x) => x.trim().toLowerCase())
     .filter(Boolean);
-  const escape = (value: string) =>
-    value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const named = words.some((w) =>
     new RegExp(
       "(^|[^\\p{L}\\p{N}_])" + escape(w) + "($|[^\\p{L}\\p{N}_])",
       "u",
     ).test(lower),
   );
-  const direct =
-    !!profile.login &&
-    new RegExp(
-      "@" + escape(profile.login.toLowerCase()) + "($|[^\\p{L}\\p{N}_.-])",
-      "u",
-    ).test(lower);
+  const direct = hasDirectMention(text, profile);
   const namedAddress = words.some((w) =>
     new RegExp("(^|[^\\p{L}\\p{N}_])" + escape(w) + "\\s*[,!:]", "u").test(
       lower,

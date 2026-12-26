@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { describe, it, expect, vi } from "vitest";
-import { classify } from "../src/monitoring/classify";
+import { classify, hasDirectMention } from "../src/monitoring/classify";
 import { newAccount } from "../src/types";
 import { db, removeAccount } from "../src/database";
 import { demo } from "../src/database/demo";
@@ -8,6 +8,14 @@ import { csv } from "../src/reports";
 import { endpoint } from "../src/security";
 import { request, ApiError } from "../src/integrations/http";
 describe("core", () => {
+  it("matches only explicit mentions of the configured login", () => {
+    const profile = { ...newAccount("test").profile, login: " @alex ", name: "Алексей" };
+    for (const text of ["@alex, привет", "Привет, @ALEX.", "(@alex)"])
+      expect(hasDirectMention(text, profile)).toBe(true);
+    for (const text of ["Алексей, привет", "@alexander", "@alex.test", "@other", "mail@alex", "mail@alex.ru"])
+      expect(hasDirectMention(text, profile)).toBe(false);
+    expect(hasDirectMention("@alex", { ...profile, login: "" })).toBe(false);
+  });
   it("distinguishes confirmed and inferred mentions", () => {
     const p = { ...newAccount("test").profile, name: "Алексей", login: "alex" };
     expect(classify("@alex, проверь?", p, false, false)).toMatchObject({

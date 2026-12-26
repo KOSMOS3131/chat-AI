@@ -119,6 +119,11 @@ test("MV3 required authorization and demo workflow", async () => {
       path: "test-results/dashboard.png",
       fullPage: true,
     });
+    await page.getByRole("button", { name: "Сообщения", exact: true }).click();
+    await expect(page.getByText("2 записей", { exact: true })).toBeVisible();
+    await expect(page.getByText("@alex, проверь доступность VPN до конца дня, пожалуйста.")).toBeVisible();
+    await expect(page.getByText("@alex, нужно согласовать план релиза.")).toBeVisible();
+    await expect(page.getByText("Алексей, когда будет готов отчёт по миграции?")).toHaveCount(0);
     await page
       .getByRole("button", { name: "Поручения", exact: false })
       .first()
