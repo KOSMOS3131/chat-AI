@@ -1,0 +1,92 @@
+import type { SecretKind } from "./index";
+import { secret, setSecret, clearSecrets } from "./index";
+const prefix = (id: string) => "vault:" + id;
+const bytes = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const encode = (b: ArrayBuffer | Uint8Array) =>
+  btoa(String.fromCharCode(...new Uint8Array(b)));
+async function derive(password: string, salt: Uint8Array<ArrayBuffer>) {
+  const material = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveKey"],
+  );
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256" },
+    material,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+const kinds: SecretKind[] = ["yandex", "kaiten", "ai"];
+export async function saveVault(id: string, password: string) {
+  if (password.length < 12)
+    throw Error("Пароль должен содержать минимум 12 символов");
+  const data: Partial<
+    Record<SecretKind | "aiOrigin" | "yandexExpiry", string>
+  > = {};
+  const origin = (await chrome.storage.session.get("ai-origin:" + id))[
+    "ai-origin:" + id
+  ];
+  if (typeof origin === "string") data.aiOrigin = origin;
+  const expiry = (await chrome.storage.session.get("yandex-expiry:" + id))[
+    "yandex-expiry:" + id
+  ];
+  if (typeof expiry === "number") data.yandexExpiry = String(expiry);
+  for (const k of kinds) {
+    const value = await secret(id, k);
+    if (value) data[k] = value;
+  }
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await derive(password, salt);
+  const cipher = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: new TextEncoder().encode(id) },
+    key,
+    new TextEncoder().encode(JSON.stringify(data)),
+  );
+  await chrome.storage.local.set({
+    [prefix(id)]: {
+      salt: encode(salt),
+      iv: encode(iv),
+      cipher: encode(cipher),
+    },
+  });
+}
+export async function unlockVault(id: string, password: string) {
+  const entry = (await chrome.storage.local.get(prefix(id)))[prefix(id)] as
+    { salt: string; iv: string; cipher: string } | undefined;
+  if (!entry) throw Error("Хранилище не найдено");
+  try {
+    const key = await derive(password, bytes(entry.salt));
+    const plain = await crypto.subtle.decrypt(
+      {
+        name: "AES-GCM",
+        iv: bytes(entry.iv),
+        additionalData: new TextEncoder().encode(id),
+      },
+      key,
+      bytes(entry.cipher),
+    );
+    const data = JSON.parse(new TextDecoder().decode(plain)) as Partial<
+      Record<SecretKind | "aiOrigin" | "yandexExpiry", string>
+    >;
+    if (data.aiOrigin)
+      await chrome.storage.session.set({ ["ai-origin:" + id]: data.aiOrigin });
+    if (data.yandexExpiry)
+      await chrome.storage.session.set({
+        ["yandex-expiry:" + id]: Number(data.yandexExpiry),
+      });
+    for (const k of kinds) {
+      if (data[k]) await setSecret(id, k, data[k]!);
+    }
+  } catch {
+    throw Error("Неверный пароль или повреждённое хранилище");
+  }
+}
+export async function deleteVault(id: string) {
+  await chrome.storage.local.remove(prefix(id));
+  await clearSecrets(id);
+}

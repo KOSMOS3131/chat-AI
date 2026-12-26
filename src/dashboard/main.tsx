@@ -1,0 +1,2085 @@
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { useLiveQuery } from "dexie-react-hooks";
+import {
+  Activity,
+  AtSign,
+  Bell,
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
+  ClipboardList,
+  ExternalLink,
+  House,
+  Inbox,
+  LayoutGrid,
+  ListTodo,
+  MessageCircle,
+  Settings,
+  Shield,
+  SlidersHorizontal,
+  Sparkles,
+  RefreshCw,
+  Search,
+  PanelRight,
+  Plus,
+  Clock,
+  TriangleAlert,
+  BarChart3,
+  Plug,
+  Menu,
+} from "lucide-react";
+import { db, removeAccount } from "../database";
+import { demo } from "../database/demo";
+import {
+  newAccount,
+  type Account,
+  type Profile,
+  type Message,
+  type Card,
+} from "../types";
+import { grant, setSecret, clearSecrets, secret } from "../security";
+import { saveVault, unlockVault, deleteVault } from "../security/vault";
+import * as yandex from "../integrations/yandex";
+import { beginOAuth, finishOAuth } from "../integrations/yandex/oauth";
+import * as kaiten from "../integrations/kaiten";
+import { answer } from "../ai";
+import { report, csv, markdown, download } from "../reports";
+import { badge } from "../notifications";
+import "./style.css";
+const mode = document.body.dataset.mode || "index";
+const extension = !!globalThis.chrome?.runtime?.id;
+const sections = [
+  ["home", "Главная", House],
+  ["mentions", "Мои упоминания", AtSign],
+  ["messages", "Сообщения", MessageCircle],
+  ["questions", "Вопросы без ответа", Inbox],
+  ["assignments", "Поручения", ClipboardList],
+  ["commitments", "Мои обещания", CheckCircle2],
+  ["tasks", "Мои задачи", ListTodo],
+  ["kaiten", "Kaiten", LayoutGrid],
+  ["overdue", "Просроченные задачи", Clock],
+  ["incidents", "Инциденты", TriangleAlert],
+  ["assistant", "ИИ-помощник", Sparkles],
+  ["reports", "Отчёты", BarChart3],
+  ["notifications", "Уведомления", Bell],
+  ["integrations", "Интеграции", Plug],
+  ["settings", "Настройки", Settings],
+  ["diagnostics", "Диагностика", Shield],
+] as const;
+const labels: Record<string, string> = {
+  mentions: "Упоминание",
+  questions: "Вопрос",
+  assignments: "Поручение",
+  commitments: "Обещание",
+  incidents: "Инцидент",
+  messages: "Сообщение",
+};
+const fmt = (time: number) =>
+  new Date(time).toLocaleString("ru-RU", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+const overdue = (c: Card) =>
+  !c.done && !!c.due && Date.parse(c.due) < Date.now();
+function App() {
+  const [active, setActive] = useState(localStorage.getItem("active") || "");
+  const [page, setPage] = useState(mode === "options" ? "settings" : "home");
+  const [theme, setTheme] = useState(localStorage.getItem("theme") || "light");
+  const [search, setSearch] = useState("");
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [nav, setNav] = useState(false);
+  const accounts = useLiveQuery(() => db.accounts.toArray(), []) || [];
+  const a = accounts.find((a) => a.id === active) || accounts[0];
+  const id = a?.id || "";
+  const messages =
+    useLiveQuery(
+      () => db.messages.where("accountId").equals(id).toArray(),
+      [id],
+    ) || [];
+  const cards =
+    useLiveQuery(
+      () => db.cards.where("accountId").equals(id).toArray(),
+      [id],
+    ) || [];
+  const notices =
+    useLiveQuery(
+      () => db.notifications.where("accountId").equals(id).toArray(),
+      [id],
+    ) || [];
+  const cursors =
+    useLiveQuery(
+      () => db.cursors.where("accountId").equals(id).toArray(),
+      [id],
+    ) || [];
+  const boards =
+    useLiveQuery(
+      () => db.boards.where("accountId").equals(id).toArray(),
+      [id],
+    ) || [];
+  const chats =
+    useLiveQuery(
+      () => db.chats.where("accountId").equals(id).toArray(),
+      [id],
+    ) || [];
+  const [draft, setDraft] = useState<Message>();
+  const [edit, setEdit] = useState<Card>();
+  const [title, setTitle] = useState("");
+  const [due, setDue] = useState("");
+  const [boardId, setBoardId] = useState(0);
+  const [columnId, setColumnId] = useState(0);
+  const [responsible, setResponsible] = useState("");
+  const [urgent, setUrgent] = useState(false);
+  const [comment, setComment] = useState("");
+  const [cardComments, setCardComments] = useState<
+    { id: number; text: string }[]
+  >([]);
+  const [question, setQuestion] = useState("");
+  const [result, setResult] = useState("");
+  const [days, setDays] = useState(1);
+  const [reportKind, setReportKind] = useState("all");
+  const [windowId, setWindowId] = useState<number>();
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupStep, setSetupStep] = useState(0);
+  const [setupClientId, setSetupClientId] = useState("");
+  const [setupCode, setSetupCode] = useState("");
+  const [setupVerificationCode, setSetupVerificationCode] = useState("");
+  const [setupKaitenUrl, setSetupKaitenUrl] = useState("");
+  const [setupKaitenToken, setSetupKaitenToken] = useState("");
+  useEffect(() => {
+    if (extension && mode === "popup")
+      void chrome.windows.getCurrent().then((w) => setWindowId(w.id));
+  }, []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("theme", theme);
+  }, [theme]);
+  function switchAccount(id: string) {
+    setActive(id);
+    localStorage.setItem("active", id);
+    setResult("");
+  }
+  async function run(fn: () => Promise<unknown>) {
+    setBusy(true);
+    setStatus("");
+    try {
+      await fn();
+      setStatus("Готово");
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : "Ошибка операции");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const save = (patch: Partial<Account>) =>
+    a ? db.accounts.update(a.id, patch) : Promise.resolve(0);
+  function navigate(p: string) {
+    setPage(p);
+    setNav(false);
+    setSearch("");
+  }
+  const open = messages.filter((m) => !m.resolved);
+  const count = (p: string) =>
+    p === "overdue"
+      ? cards.filter(overdue).length
+      : p === "notifications"
+        ? notices.filter((n) => !n.read).length
+        : p === "tasks"
+          ? cards.filter((c) => !c.done).length
+          : open.filter((m) => m.category.includes(p as never)).length;
+  const filtered = messages
+    .filter(
+      (m) =>
+        (page === "home" ||
+          page === "messages" ||
+          (m.category.includes(page as never) && !m.resolved)) &&
+        (!unreadOnly || page !== "messages" || m.unread) &&
+        (!search ||
+          [m.text, m.author, m.chatName]
+            .join(" ")
+            .toLowerCase()
+            .includes(search.toLowerCase())),
+    )
+    .sort((a, b) => b.time - a.time);
+  async function connectYandex(token: string, granted = false, expires = 0) {
+    if (!a) return;
+    if (!granted) await grant(yandex.origin);
+    const list = await yandex.chats(a, token);
+    await setSecret(a.id, "yandex", token);
+    await chrome.storage.session.set({ ["yandex-expiry:" + a.id]: expires });
+    await db.chats.bulkPut(list);
+    await save({ yandex: true });
+  }
+  async function connectKaiten(url: string, token: string) {
+    if (!a) return;
+    await grant(url);
+    const setting = { ...a, kaiten: url };
+    const user = await kaiten.currentUser(setting, token);
+    const list = await kaiten.boards(setting, token);
+    await setSecret(a.id, "kaiten", token);
+    await db.boards.bulkPut(list);
+    await save({
+      kaiten: url,
+      profile: { ...a.profile, kaitenId: String(user.id) },
+    });
+  }
+  const sync = () =>
+    run(async () => {
+      if (!a || a.demo) return;
+      if (!extension)
+        throw Error("Синхронизация доступна в установленном расширении");
+      const response = await chrome.runtime.sendMessage({
+        type: "sync",
+        accountId: id,
+      });
+      if (!response?.ok) throw Error("Синхронизация не завершена");
+      const errors = (
+        await db.cursors.where("accountId").equals(id).toArray()
+      ).filter((c) => c.error);
+      if (errors.length)
+        throw Error(errors.map((c) => c.service + ": " + c.error).join("; "));
+    });
+  function startDraft(m: Message) {
+    setDraft(m);
+    setTitle(m.text.slice(0, 100));
+    setDue("");
+    setResponsible("");
+    setUrgent(false);
+    setBoardId(boards[0]?.id || 0);
+    setColumnId(boards[0]?.columns[0]?.id || 0);
+  }
+  const messageList = (list: Message[]) => (
+    <div className="message-list">
+      {list.length ? (
+        list.map((m) => (
+          <article className="message" key={m.key}>
+            <div className="avatar">{m.author.slice(0, 2).toUpperCase()}</div>
+            <div className="message-body">
+              <div className="message-meta">
+                <strong>{m.author}</strong>
+                <span>· {m.chatName}</span>
+                {m.unread && <span className="tag">Новое</span>}
+                <time>{fmt(m.time)}</time>
+              </div>
+              <p>{m.text}</p>
+              <div className="tags">
+                {m.category.map((x) => (
+                  <span className={"tag " + x} key={x}>
+                    {labels[x]}
+                  </span>
+                ))}
+                <span className="muted">
+                  {m.reason} · {Math.round(m.confidence * 100)}%
+                </span>
+              </div>
+              <div className="message-actions">
+                <button
+                  className="text-button"
+                  onClick={() =>
+                    db.messages.update(m.key, { resolved: !m.resolved })
+                  }
+                >
+                  {m.resolved ? "Вернуть в работу" : "Отметить решённым"}
+                </button>
+                {m.category.includes("assignments") && (
+                  <button className="text-button" onClick={() => startDraft(m)}>
+                    Создать карточку
+                  </button>
+                )}
+                {a && a.ai.provider !== "local" && a.ai.consent && (
+                  <button
+                    className="text-button"
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        const result = await answer(
+                          a,
+                          "Классифицируй одно сообщение. Верни только JSON с category (массив значений mentions, questions, assignments, commitments, incidents, messages), confidence (число 0–1) и reason (обоснование). Определи является ли оно обращением к текущему пользователю.",
+                          [m],
+                          [],
+                        );
+                        const parsed = JSON.parse(
+                          result
+                            .replace(/^\s*```(?:json)?\s*/, "")
+                            .replace(/\s*```\s*$/, ""),
+                        );
+                        if (
+                          !Array.isArray(parsed.category) ||
+                          !parsed.category.length ||
+                          parsed.category.some(
+                            (c: unknown) =>
+                              typeof c !== "string" || !(c in labels),
+                          ) ||
+                          typeof parsed.confidence !== "number" ||
+                          parsed.confidence < 0 ||
+                          parsed.confidence > 1 ||
+                          typeof parsed.reason !== "string"
+                        )
+                          throw Error("Некорректный ответ ИИ");
+                        await db.messages.update(m.key, {
+                          category: parsed.category,
+                          confidence: parsed.confidence,
+                          reason: "ИИ: " + parsed.reason.slice(0, 200),
+                        });
+                      })
+                    }
+                  >
+                    Уточнить с ИИ
+                  </button>
+                )}
+              </div>
+            </div>
+          </article>
+        ))
+      ) : (
+        <div className="empty">
+          <Inbox size={32} />
+          <h3>Здесь пока пусто</h3>
+          <p>Подключите сервисы или измените поиск.</p>
+        </div>
+      )}
+    </div>
+  );
+  return (
+    <div className={"app " + (mode !== "index" ? "compact" : "")}>
+      <aside className={nav ? "sidebar expanded" : "sidebar"}>
+        <div className="brand">
+          <div className="logo">
+            <Activity size={23} />
+          </div>
+          <div>
+            AI Chat Manager<small>Рабочее пространство</small>
+          </div>
+        </div>
+        <div className="account-select">
+          <span className="account-avatar">{a?.name.slice(0, 1) || "+"}</span>
+          <select
+            aria-label="Аккаунт"
+            value={id}
+            onChange={(e) => switchAccount(e.target.value)}
+          >
+            {accounts.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+          <ChevronDown size={14} />
+        </div>
+        <div className="nav-caption">МОНИТОРИНГ</div>
+        <nav>
+          {sections.map(([p, label, Icon], i) => (
+            <React.Fragment key={p}>
+              {i === 10 && <div className="nav-caption">ИНСТРУМЕНТЫ</div>}
+              <button
+                className={"nav-item " + (page === p ? "selected" : "")}
+                onClick={() => navigate(p)}
+              >
+                <Icon size={17} />
+                <span>{label}</span>
+                {count(p) > 0 && p !== "messages" && <b>{count(p)}</b>}
+              </button>
+            </React.Fragment>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <span className="green-dot" />{" "}
+          {a?.enabled ? "Мониторинг включён" : "Мониторинг выключен"}
+        </div>
+      </aside>
+      <main>
+        <header>
+          <div className="header-left">
+            <button
+              className="icon mobile"
+              aria-label="Меню"
+              onClick={() => setNav(!nav)}
+            >
+              <Menu size={21} />
+            </button>
+            <span>Рабочее пространство</span>
+            <span className="muted">/</span>
+            <strong>{sections.find((s) => s[0] === page)?.[1]}</strong>
+          </div>
+          <div className="header-actions">
+            <button
+              className="icon"
+              title="Тема"
+              onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+            >
+              ◐
+            </button>
+            <button
+              className="icon"
+              title="Уведомления"
+              onClick={() => navigate("notifications")}
+            >
+              <Bell size={19} />
+            </button>
+            {mode !== "index" && (
+              <button
+                className="icon"
+                title="Открыть панель"
+                onClick={() =>
+                  extension
+                    ? chrome.tabs.create({
+                        url: chrome.runtime.getURL("index.html"),
+                      })
+                    : window.open("/index.html")
+                }
+              >
+                <ExternalLink size={19} />
+              </button>
+            )}
+            {mode === "popup" && extension && (
+              <button
+                className="icon"
+                title="Боковая панель"
+                onClick={() => {
+                  if (chrome.sidePanel?.open && windowId !== undefined)
+                    void chrome.sidePanel.open({ windowId }).catch(() =>
+                      chrome.tabs.create({
+                        url: chrome.runtime.getURL("index.html"),
+                      }),
+                    );
+                  else
+                    void chrome.tabs.create({
+                      url: chrome.runtime.getURL("index.html"),
+                    });
+                }}
+              >
+                <PanelRight size={19} />
+              </button>
+            )}
+          </div>
+        </header>
+        <div className="content">
+          {!a ? (
+            <div className="welcome">
+              <div className="logo large">
+                <Activity size={32} />
+              </div>
+              <h1>Ваш рабочий день под контролем</h1>
+              <p>
+                Объедините рабочие сообщения и задачи в одном личном
+                пространстве.
+              </p>
+              <button
+                className="primary"
+                onClick={() =>
+                  run(async () => {
+                    const x = newAccount("Мой профиль");
+                    await db.accounts.add(x);
+                    switchAccount(x.id);
+                    navigate("integrations");
+                  })
+                }
+              >
+                Подключить аккаунт
+              </button>
+              <button
+                onClick={() => run(async () => switchAccount(await demo()))}
+              >
+                Открыть демо
+              </button>
+            </div>
+          ) : (
+            <>
+              {a.demo && (
+                <div className="demo-banner">
+                  <Sparkles size={16} /> Демо-режим · данные для знакомства с
+                  интерфейсом{" "}
+                  <button onClick={() => navigate("settings")}>
+                    Управление аккаунтами
+                  </button>
+                </div>
+              )}
+              <div className="page-title">
+                <div>
+                  <div className="eyebrow">
+                    {new Date().toLocaleDateString("ru-RU", {
+                      weekday: "long",
+                      day: "numeric",
+                      month: "long",
+                    })}
+                  </div>
+                  <h1>
+                    {page === "home"
+                      ? a.profile.name
+                        ? "Добрый день, " + a.profile.name
+                        : "Главная"
+                      : sections.find((s) => s[0] === page)?.[1]}
+                  </h1>
+                  <p>
+                    {page === "home"
+                      ? "Обзор ваших рабочих сообщений, задач и обращений."
+                      : "Рабочие данные вашего профиля"}
+                  </p>
+                </div>
+                <button className="primary" disabled={busy} onClick={sync}>
+                  <RefreshCw size={16} /> Обновить
+                </button>
+              </div>
+              {status && (
+                <div role="status" className="status">
+                  {status}
+                </div>
+              )}
+              {page === "home" && (
+                <>
+                  <div className="metrics">
+                    {[
+                      ["mentions", "Упоминания", AtSign],
+                      ["questions", "Без ответа", MessageCircle],
+                      ["assignments", "Поручения", ClipboardList],
+                      ["overdue", "Просрочено", Clock],
+                    ].map(([p, label, Icon]) => {
+                      const I = Icon as typeof AtSign;
+                      return (
+                        <button
+                          key={String(p)}
+                          className="metric"
+                          onClick={() => navigate(String(p))}
+                        >
+                          <span className={"metric-icon " + p}>
+                            <I size={20} />
+                          </span>
+                          <span>{String(label)}</span>
+                          <strong>{count(String(p))}</strong>
+                          <small>Открытые события</small>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="dashboard-grid">
+                    <section className="panel">
+                      <div className="panel-head">
+                        <div>
+                          <h2>Последние сообщения</h2>
+                          <p>Обращения и рабочие обсуждения</p>
+                        </div>
+                        <button
+                          className="text-button"
+                          onClick={() => navigate("messages")}
+                        >
+                          Все сообщения →
+                        </button>
+                      </div>
+                      {messageList(filtered.slice(0, 5))}
+                    </section>
+                    <section className="panel">
+                      <div className="panel-head">
+                        <div>
+                          <h2>Мои задачи</h2>
+                          <p>Карточки Kaiten</p>
+                        </div>
+                        <button
+                          className="text-button"
+                          onClick={() => navigate("tasks")}
+                        >
+                          Все →
+                        </button>
+                      </div>
+                      {cards.slice(0, 5).map((c) => (
+                        <div className="task" key={c.key}>
+                          <span
+                            className={"task-dot " + (overdue(c) ? "red" : "")}
+                          />
+                          <div>
+                            <strong>{c.title}</strong>
+                            <small>
+                              {c.due ? fmt(Date.parse(c.due)) : "Без срока"} ·{" "}
+                              {c.blocked ? "Заблокировано" : "В работе"}
+                            </small>
+                          </div>
+                        </div>
+                      ))}
+                      {!cards.length && (
+                        <div className="empty">Нет карточек</div>
+                      )}
+                      <div className="panel-head">
+                        <h2>Подключения</h2>
+                      </div>
+                      {["Телемост", "Kaiten"].map((s) => (
+                        <div className="task" key={s}>
+                          <span className="green-dot" />
+                          <div>
+                            <strong>{s}</strong>
+                            <small>
+                              {a.demo
+                                ? "Демонстрационные данные"
+                                : cursors.find((c) => c.service === s)?.error ||
+                                  (cursors.find((c) => c.service === s)?.last
+                                    ? "Синхронизировано"
+                                    : "Ожидает подключения")}
+                            </small>
+                          </div>
+                        </div>
+                      ))}
+                    </section>
+                  </div>
+                </>
+              )}
+              {[
+                "messages",
+                "mentions",
+                "questions",
+                "assignments",
+                "commitments",
+                "incidents",
+              ].includes(page) && (
+                <section className="panel">
+                  <div className="panel-head">
+                    <div className="search">
+                      <Search size={18} />
+                      <input
+                        placeholder="Поиск по сообщениям"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                      />
+                    </div>
+                    <span className="muted">{filtered.length} записей</span>
+                    {page === "messages" && (
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={unreadOnly}
+                          onChange={(e) => setUnreadOnly(e.target.checked)}
+                        />{" "}
+                        Непрочитанные
+                      </label>
+                    )}
+                  </div>
+                  {messageList(filtered)}
+                </section>
+              )}
+              {["tasks", "kaiten", "overdue"].includes(page) && (
+                <section className="panel">
+                  {cards
+                    .filter((c) =>
+                      page === "overdue"
+                        ? overdue(c)
+                        : page === "tasks"
+                          ? !c.done &&
+                            (!a.profile.kaitenId ||
+                              String(c.ownerId) === a.profile.kaitenId)
+                          : true,
+                    )
+                    .map((c) => (
+                      <div className="task" key={c.key}>
+                        <span
+                          className={"task-dot " + (overdue(c) ? "red" : "")}
+                        />
+                        <div>
+                          <strong>{c.title}</strong>
+                          <small>
+                            #{c.id} ·{" "}
+                            {c.due ? fmt(Date.parse(c.due)) : "Без срока"} ·{" "}
+                            {c.done
+                              ? "Готово"
+                              : c.blocked
+                                ? "Заблокировано"
+                                : "В работе"}
+                          </small>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setEdit(c);
+                            setTitle(c.title);
+                            setDue(c.due.slice(0, 10));
+                            setColumnId(c.columnId);
+                            setResponsible(c.ownerId ? String(c.ownerId) : "");
+                            setUrgent(!!c.priority);
+                            setCardComments([]);
+                            setComment("");
+                          }}
+                        >
+                          Изменить
+                        </button>
+                      </div>
+                    ))}
+                </section>
+              )}
+              {page === "integrations" && (
+                <section className="panel form setup-launch">
+                  <h2>Подключение рабочих сервисов</h2>
+                  <p>
+                    Один мастер проведёт через авторизацию Телемоста и Kaiten.
+                  </p>
+                  <button
+                    className="primary"
+                    disabled={a.demo || !extension}
+                    onClick={() => {
+                      setSetupStep(0);
+                      setSetupOpen(true);
+                    }}
+                  >
+                    <Plug size={16} /> Подключить сервисы
+                  </button>
+                </section>
+              )}
+              {page === "integrations" && (
+                <div className="settings-grid">
+                  <section className="panel form">
+                    <h2>Яндекс Телемост</h2>
+                    {a.yandex ? (
+                      <div className="connected-service">
+                        <span className="green-dot" /> Телемост подключён
+                        <button
+                          disabled={busy || a.demo}
+                          onClick={() =>
+                            run(async () => {
+                              await clearSecrets(id);
+                              await chrome.storage.session.remove(
+                                "yandex-expiry:" + id,
+                              );
+                              await save({ yandex: false, chatIds: [] });
+                              await db.chats
+                                .where("accountId")
+                                .equals(id)
+                                .delete();
+                              await db.messages
+                                .where("accountId")
+                                .equals(id)
+                                .delete();
+                            })
+                          }
+                        >
+                          Отключить Телемост
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <p>OAuth-токен с доступом telemost-api:chats.read</p>
+                        <TokenForm
+                          label="Подключить Телемост"
+                          disabled={a.demo || busy}
+                          onSubmit={(t) => run(() => connectYandex(t))}
+                        />
+                        <a
+                          href="https://yandex.ru/dev/yandex-360/telemost/ru/access"
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Как получить токен ↗
+                        </a>
+                        <OAuthForm
+                          disabled={a.demo || busy || !extension}
+                          onStart={(clientId) =>
+                            run(() => beginOAuth(id, clientId))
+                          }
+                          onFinish={(code) =>
+                            run(async () => {
+                              const result = await finishOAuth(id, code);
+                              await connectYandex(
+                                result.token,
+                                true,
+                                result.expires,
+                              );
+                            })
+                          }
+                        />
+                      </>
+                    )}
+                    <h3>Чаты для мониторинга</h3>
+                    {chats.map((c) => (
+                      <label className="check" key={c.key}>
+                        <input
+                          type="checkbox"
+                          checked={a.chatIds.includes(c.id)}
+                          onChange={(e) =>
+                            save({
+                              chatIds: e.target.checked
+                                ? [...a.chatIds, c.id]
+                                : a.chatIds.filter((x) => x !== c.id),
+                            })
+                          }
+                        />
+                        {c.name}
+                        {c.unread ? " · непрочитанные" : ""}
+                      </label>
+                    ))}
+                  </section>
+                  <section className="panel form">
+                    <h2>Kaiten</h2>
+                    {a.kaiten ? (
+                      <div className="connected-service">
+                        <span className="green-dot" /> Kaiten подключён ·{" "}
+                        {new URL(a.kaiten).hostname}
+                        <button
+                          disabled={busy || a.demo}
+                          onClick={() =>
+                            run(async () => {
+                              await clearSecrets(id);
+                              await save({
+                                kaiten: "",
+                                boardIds: [],
+                                automation: {
+                                  enabled: false,
+                                  boardId: 0,
+                                  columnId: 0,
+                                  after: 0,
+                                },
+                              });
+                              await db.boards
+                                .where("accountId")
+                                .equals(id)
+                                .delete();
+                              await db.cards
+                                .where("accountId")
+                                .equals(id)
+                                .delete();
+                              await db.links
+                                .where("accountId")
+                                .equals(id)
+                                .delete();
+                            })
+                          }
+                        >
+                          Отключить Kaiten
+                        </button>
+                      </div>
+                    ) : (
+                      <KaitenForm
+                        url={a.kaiten}
+                        disabled={a.demo || busy}
+                        onSubmit={(u, t) => run(() => connectKaiten(u, t))}
+                      />
+                    )}
+                    <h3>Доски для мониторинга</h3>
+                    {boards.map((b) => (
+                      <label className="check" key={b.key}>
+                        <input
+                          type="checkbox"
+                          checked={a.boardIds.includes(b.id)}
+                          onChange={(e) =>
+                            save({
+                              boardIds: e.target.checked
+                                ? [...a.boardIds, b.id]
+                                : a.boardIds.filter((x) => x !== b.id),
+                            })
+                          }
+                        />
+                        {b.name}
+                      </label>
+                    ))}
+                  </section>
+                  <section className="panel form">
+                    <h2>ИИ-провайдер</h2>
+                    <label>
+                      Провайдер
+                      <select
+                        value={a.ai.provider}
+                        onChange={(e) => {
+                          const p = e.target.value;
+                          void save({
+                            ai: {
+                              ...a.ai,
+                              provider: p,
+                              consent: false,
+                              endpoint:
+                                (
+                                  {
+                                    openai:
+                                      "https://api.openai.com/v1/chat/completions",
+                                    deepseek:
+                                      "https://api.deepseek.com/chat/completions",
+                                    ollama:
+                                      "http://localhost:11434/v1/chat/completions",
+                                    yandex:
+                                      "https://ai.api.cloud.yandex.net/v1/chat/completions",
+                                  } as Record<string, string>
+                                )[p] || "",
+                            },
+                          });
+                        }}
+                      >
+                        {[
+                          "local",
+                          "openai",
+                          "deepseek",
+                          "yandex",
+                          "ollama",
+                          "compatible",
+                          "gigachat",
+                        ].map((p) => (
+                          <option key={p}>{p}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Endpoint
+                      <input
+                        value={a.ai.endpoint}
+                        onChange={(e) =>
+                          save({
+                            ai: {
+                              ...a.ai,
+                              endpoint: e.target.value,
+                              consent: false,
+                            },
+                          })
+                        }
+                      />
+                    </label>
+                    <label>
+                      Модель
+                      <input
+                        value={a.ai.model}
+                        onChange={(e) =>
+                          save({ ai: { ...a.ai, model: e.target.value } })
+                        }
+                      />
+                    </label>
+                    {(
+                      [
+                        "temperature",
+                        "maxTokens",
+                        "timeout",
+                        "limit",
+                        "dailyBudget",
+                        "inputPrice",
+                        "outputPrice",
+                      ] as const
+                    ).map((f) => (
+                      <label key={f}>
+                        {
+                          {
+                            temperature: "Температура",
+                            maxTokens: "Максимум токенов",
+                            timeout: "Тайм-аут, секунд",
+                            limit: "Запросов в день",
+                            dailyBudget:
+                              "Расчётный бюджет в день (0 — без ограничения)",
+                            inputPrice: "Цена 1000 входных токенов",
+                            outputPrice: "Цена 1000 выходных токенов",
+                          }[f]
+                        }
+                        <input
+                          type="number"
+                          step={
+                            ["maxTokens", "timeout", "limit"].includes(f)
+                              ? 1
+                              : 0.001
+                          }
+                          min={0}
+                          value={a.ai[f] ?? 0}
+                          onChange={(e) =>
+                            save({
+                              ai: { ...a.ai, [f]: Number(e.target.value) },
+                            })
+                          }
+                        />
+                      </label>
+                    ))}
+                    <TokenForm
+                      label="Сохранить ключ"
+                      disabled={
+                        a.demo ||
+                        busy ||
+                        ["local", "openai", "gigachat", "ollama"].includes(
+                          a.ai.provider,
+                        )
+                      }
+                      onSubmit={(t) =>
+                        run(async () => {
+                          await grant(a.ai.endpoint);
+                          await setSecret(id, "ai", t);
+                          await chrome.storage.session.set({
+                            ["ai-origin:" + id]: new URL(a.ai.endpoint).origin,
+                          });
+                        })
+                      }
+                    />
+                    {a.ai.provider === "ollama" && (
+                      <button
+                        disabled={busy || a.demo}
+                        onClick={() => run(() => grant(a.ai.endpoint))}
+                      >
+                        Разрешить подключение Ollama
+                      </button>
+                    )}
+                    {["openai", "gigachat"].includes(a.ai.provider) && (
+                      <p>
+                        Прямой автономный режим для этого поставщика недоступен.
+                      </p>
+                    )}
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={a.ai.consent}
+                        onChange={(e) =>
+                          save({ ai: { ...a.ai, consent: e.target.checked } })
+                        }
+                      />{" "}
+                      Разрешаю передачу выбранных рабочих данных провайдеру
+                    </label>
+                  </section>
+                </div>
+              )}
+              {page === "settings" && (
+                <div className="settings-grid">
+                  <section className="panel form">
+                    <h2>Личный профиль</h2>
+                    <label>
+                      Название аккаунта
+                      <input
+                        value={a.name}
+                        onChange={(e) => save({ name: e.target.value })}
+                      />
+                    </label>
+                    {Object.entries({
+                      name: "Имя",
+                      surname: "Фамилия",
+                      patronymic: "Отчество",
+                      login: "Логин",
+                      aliases: "Альтернативные имена",
+                      yandexId: "ID Яндекса",
+                      kaitenId: "ID Kaiten",
+                      role: "Должность",
+                      department: "Подразделение",
+                      projects: "Проекты",
+                      systems: "Системы",
+                      keywords: "Ключевые слова через запятую",
+                      timezone: "Часовой пояс",
+                      schedule: "Рабочий график",
+                    }).map(([k, label]) => (
+                      <label key={k}>
+                        {label}
+                        <input
+                          value={a.profile[k as keyof Profile]}
+                          onChange={(e) =>
+                            save({
+                              profile: { ...a.profile, [k]: e.target.value },
+                            })
+                          }
+                        />
+                      </label>
+                    ))}
+                  </section>
+                  <section className="panel form">
+                    <h2>Мониторинг</h2>
+                    <h3>Автоматическое создание карточек</h3>
+                    <p>
+                      Только новые поручения с прямым @-упоминанием вашего
+                      логина после включения правила.
+                    </p>
+                    <label>
+                      Доска
+                      <select
+                        value={a.automation?.boardId || 0}
+                        onChange={(e) => {
+                          const b = boards.find(
+                            (b) => b.id === Number(e.target.value),
+                          );
+                          void save({
+                            automation: {
+                              enabled: false,
+                              boardId: b?.id || 0,
+                              columnId: b?.columns[0]?.id || 0,
+                              after: Date.now(),
+                            },
+                          });
+                        }}
+                      >
+                        <option value={0}>Выберите доску</option>
+                        {boards
+                          .filter((b) => a.boardIds.includes(b.id))
+                          .map((b) => (
+                            <option value={b.id} key={b.id}>
+                              {b.name}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    <label>
+                      Колонка
+                      <select
+                        value={a.automation?.columnId || 0}
+                        onChange={(e) => {
+                          if (a.automation)
+                            void save({
+                              automation: {
+                                ...a.automation,
+                                enabled: false,
+                                columnId: Number(e.target.value),
+                              },
+                            });
+                        }}
+                      >
+                        <option value={0}>Выберите колонку</option>
+                        {boards
+                          .find((b) => b.id === a.automation?.boardId)
+                          ?.columns.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        disabled={
+                          a.demo ||
+                          !a.kaiten ||
+                          !a.yandex ||
+                          !a.automation?.columnId
+                        }
+                        checked={!!a.automation?.enabled}
+                        onChange={(e) => {
+                          if (
+                            a.automation &&
+                            (!e.target.checked ||
+                              confirm(
+                                "Разрешить автоматически создавать карточки для новых прямых поручений в выбранной колонке Kaiten?",
+                              ))
+                          )
+                            void save({
+                              automation: {
+                                ...a.automation,
+                                enabled: e.target.checked,
+                                after: Date.now(),
+                              },
+                            });
+                        }}
+                      />{" "}
+                      Разрешаю автоматическое создание
+                    </label>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={a.enabled}
+                        onChange={(e) => save({ enabled: e.target.checked })}
+                      />{" "}
+                      Включить мониторинг
+                    </label>
+                    <label>
+                      Интервал, минут
+                      <select
+                        value={a.interval}
+                        onChange={(e) =>
+                          save({ interval: Number(e.target.value) })
+                        }
+                      >
+                        {[1, 3, 5, 10, 15, 30].map((n) => (
+                          <option key={n}>{n}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Срок хранения, дней
+                      <input
+                        type="number"
+                        min="1"
+                        value={a.retention}
+                        onChange={(e) =>
+                          save({
+                            retention: Math.max(1, Number(e.target.value)),
+                          })
+                        }
+                      />
+                    </label>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={a.notifications}
+                        onChange={(e) =>
+                          save({ notifications: e.target.checked })
+                        }
+                      />{" "}
+                      Системные уведомления
+                    </label>
+                    <label>
+                      Тихие часы с
+                      <input
+                        type="time"
+                        value={a.quietStart}
+                        onChange={(e) => save({ quietStart: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      До
+                      <input
+                        type="time"
+                        value={a.quietEnd}
+                        onChange={(e) => save({ quietEnd: e.target.value })}
+                      />
+                    </label>
+                    <h2>Аккаунты</h2>
+                    <button
+                      onClick={() =>
+                        run(async () => {
+                          const x = newAccount(
+                            "Профиль " + (accounts.length + 1),
+                          );
+                          await db.accounts.add(x);
+                          switchAccount(x.id);
+                        })
+                      }
+                    >
+                      <Plus size={16} /> Добавить профиль
+                    </button>
+                    <button
+                      onClick={() =>
+                        run(async () => switchAccount(await demo()))
+                      }
+                    >
+                      Открыть демо
+                    </button>
+                    <button
+                      onClick={() =>
+                        run(async () => {
+                          if (extension) await deleteVault(id);
+                          await save({
+                            yandex: false,
+                            kaiten: "",
+                            enabled: false,
+                            ai: { ...a.ai, consent: false },
+                          });
+                        })
+                      }
+                    >
+                      Отключить интеграции
+                    </button>
+                    <button
+                      className="danger"
+                      onClick={() => {
+                        if (confirm("Удалить все данные этого аккаунта?"))
+                          void run(async () => {
+                            if (extension) {
+                              const response = await chrome.runtime.sendMessage(
+                                { type: "delete-account", accountId: id },
+                              );
+                              if (!response?.ok)
+                                throw Error("Удаление не завершено");
+                            } else await removeAccount(id);
+                            switchAccount("");
+                          });
+                      }}
+                    >
+                      Удалить аккаунт и данные
+                    </button>
+                    <p>
+                      По умолчанию токены хранятся на время браузерного сеанса.
+                      Для постоянного хранения можно использовать шифрование с
+                      паролем. После перезапуска разблокируйте хранилище.
+                    </p>
+                    <VaultForm
+                      disabled={!extension || a.demo || busy}
+                      onSave={(p) => run(() => saveVault(id, p))}
+                      onUnlock={(p) => run(() => unlockVault(id, p))}
+                    />
+                    <button
+                      onClick={() =>
+                        download(
+                          "settings.json",
+                          JSON.stringify(
+                            {
+                              interval: a.interval,
+                              retention: a.retention,
+                              notifications: a.notifications,
+                              quietStart: a.quietStart,
+                              quietEnd: a.quietEnd,
+                            },
+                            null,
+                            2,
+                          ),
+                        )
+                      }
+                    >
+                      Экспорт безопасных настроек
+                    </button>
+                    <label>
+                      Импорт настроек
+                      <input
+                        type="file"
+                        accept="application/json"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f)
+                            void run(async () => {
+                              const v = JSON.parse(await f.text());
+                              if (
+                                ![1, 3, 5, 10, 15, 30].includes(v.interval) ||
+                                !Number.isInteger(v.retention) ||
+                                v.retention < 1 ||
+                                typeof v.notifications !== "boolean" ||
+                                !/^\d{2}:\d{2}$/.test(v.quietStart) ||
+                                !/^\d{2}:\d{2}$/.test(v.quietEnd)
+                              )
+                                throw Error("Некорректные настройки");
+                              await save({
+                                interval: v.interval,
+                                retention: v.retention,
+                                notifications: v.notifications,
+                                quietStart: v.quietStart,
+                                quietEnd: v.quietEnd,
+                              });
+                            });
+                        }}
+                      />
+                    </label>
+                  </section>
+                </div>
+              )}
+              {page === "assistant" && (
+                <section className="panel form">
+                  <h2>Спросите о рабочем дне</h2>
+                  <div className="suggestions">
+                    {[
+                      "Кто ожидает от меня ответа?",
+                      "Какие задачи просрочены?",
+                      "Что я обещал выполнить?",
+                      "Подготовь отчёт за день",
+                    ].map((q) => (
+                      <button key={q} onClick={() => setQuestion(q)}>
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                  <textarea
+                    value={question}
+                    onChange={(e) => setQuestion(e.target.value)}
+                    placeholder="Ваш вопрос"
+                  />
+                  <button
+                    className="primary"
+                    disabled={!question || busy}
+                    onClick={() =>
+                      run(async () =>
+                        setResult(await answer(a, question, messages, cards)),
+                      )
+                    }
+                  >
+                    <Sparkles size={16} /> Спросить
+                  </button>
+                  <pre className="result">{result}</pre>
+                </section>
+              )}
+              {page === "reports" && (
+                <section className="panel form">
+                  <h2>Рабочая сводка</h2>
+                  <label>
+                    Вид отчёта
+                    <select
+                      value={reportKind}
+                      onChange={(e) => setReportKind(e.target.value)}
+                    >
+                      {Object.entries({
+                        all: "Общая сводка",
+                        questions: "Нерешённые вопросы",
+                        assignments: "Поручения",
+                        commitments: "Обещания",
+                        overdue: "Просроченные задачи",
+                        kaiten: "Карточки Kaiten",
+                        incidents: "Инциденты",
+                        messages: "Рабочие чаты",
+                      }).map(([v, l]) => (
+                        <option key={v} value={v}>
+                          {l}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Период
+                    <select
+                      value={days}
+                      onChange={(e) => setDays(Number(e.target.value))}
+                    >
+                      <option value={1}>За день</option>
+                      <option value={7}>За неделю</option>
+                    </select>
+                  </label>
+                  <div className="suggestions">
+                    <button
+                      onClick={() =>
+                        download(
+                          "report.csv",
+                          csv(report(messages, cards, days, reportKind)),
+                        )
+                      }
+                    >
+                      CSV
+                    </button>
+                    <button
+                      onClick={() =>
+                        download(
+                          "report.md",
+                          markdown(report(messages, cards, days, reportKind)),
+                        )
+                      }
+                    >
+                      Markdown
+                    </button>
+                  </div>
+                  <pre className="result">
+                    {markdown(report(messages, cards, days, reportKind))}
+                  </pre>
+                </section>
+              )}
+              {page === "notifications" && (
+                <section className="panel">
+                  <div className="panel-head">
+                    <h2>Центр уведомлений</h2>
+                    <button
+                      onClick={() =>
+                        run(async () => {
+                          await db.notifications
+                            .where("accountId")
+                            .equals(id)
+                            .modify({ read: true });
+                          await badge();
+                        })
+                      }
+                    >
+                      Прочитать все
+                    </button>
+                  </div>
+                  {notices.map((n) => (
+                    <div className="task" key={n.key}>
+                      <Bell size={18} />
+                      <div>
+                        <strong>{n.title}</strong>
+                        <small>{fmt(n.time)}</small>
+                      </div>
+                      <span>{n.read ? "Прочитано" : "Новое"}</span>
+                    </div>
+                  ))}
+                  {!notices.length && (
+                    <div className="empty">Нет уведомлений</div>
+                  )}
+                </section>
+              )}
+              {page === "diagnostics" && (
+                <section className="panel form">
+                  <h2>Состояние сервисов</h2>
+                  {cursors
+                    .filter((c) => !c.service.startsWith("chat:"))
+                    .map((c) => (
+                      <div key={c.key}>
+                        <strong>{c.service}</strong>
+                        <p>
+                          {c.error || "Успешно"} ·{" "}
+                          {c.last ? fmt(c.last) : "Нет успешных запросов"}
+                        </p>
+                      </div>
+                    ))}
+                  <p>
+                    Сообщений: {messages.length} · Карточек: {cards.length}
+                  </p>
+                  <p>
+                    Manifest V3 ·{" "}
+                    {extension ? "Расширение установлено" : "Предпросмотр"}
+                  </p>
+                  <button
+                    onClick={() =>
+                      run(async () => {
+                        const s = await navigator.storage.estimate();
+                        setStatus(
+                          "Хранилище: " +
+                            Math.round((s.usage || 0) / 1024) +
+                            " КБ",
+                        );
+                      })
+                    }
+                  >
+                    Проверить хранилище
+                  </button>
+                </section>
+              )}
+            </>
+          )}
+        </div>
+      </main>
+      {(draft || edit) && (
+        <div className="overlay">
+          <section className="panel form dialog">
+            <h2>{draft ? "Проект карточки" : "Изменить карточку"}</h2>
+            <label>
+              Название
+              <input value={title} onChange={(e) => setTitle(e.target.value)} />
+            </label>
+            <label>
+              Срок
+              <input
+                type="date"
+                value={due}
+                onChange={(e) => setDue(e.target.value)}
+              />
+            </label>
+            {draft && (
+              <>
+                <p>{draft.text}</p>
+                <label>
+                  Доска
+                  <select
+                    value={boardId}
+                    onChange={(e) => {
+                      const b = boards.find(
+                        (b) => b.id === Number(e.target.value),
+                      );
+                      setBoardId(b?.id || 0);
+                      setColumnId(b?.columns[0]?.id || 0);
+                    }}
+                  >
+                    {boards.map((b) => (
+                      <option value={b.id} key={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+            <label>
+              Колонка
+              <select
+                value={columnId}
+                onChange={(e) => setColumnId(Number(e.target.value))}
+              >
+                {boards
+                  .find((b) => b.id === (draft ? boardId : edit?.boardId))
+                  ?.columns.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              ID ответственного
+              <input
+                type="number"
+                min="1"
+                value={responsible}
+                onChange={(e) => setResponsible(e.target.value)}
+                placeholder="Не указан"
+              />
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={urgent}
+                onChange={(e) => setUrgent(e.target.checked)}
+              />{" "}
+              Срочная карточка (ASAP)
+            </label>
+            {edit && !a?.demo && (
+              <>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      if (a)
+                        setCardComments(
+                          await kaiten.comments(
+                            a,
+                            (await secret(id, "kaiten")) || "",
+                            edit.id,
+                          ),
+                        );
+                    })
+                  }
+                >
+                  Загрузить комментарии
+                </button>
+                {cardComments.map((c) => (
+                  <p key={c.id}>{c.text}</p>
+                ))}
+                <label>
+                  Новый комментарий
+                  <textarea
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                  />
+                </label>
+                <button
+                  disabled={!comment.trim() || busy}
+                  onClick={() => {
+                    if (confirm("Добавить комментарий в Kaiten?"))
+                      void run(async () => {
+                        if (a) {
+                          await kaiten.addComment(
+                            a,
+                            (await secret(id, "kaiten")) || "",
+                            edit.id,
+                            comment,
+                          );
+                          setComment("");
+                          setCardComments(
+                            await kaiten.comments(
+                              a,
+                              (await secret(id, "kaiten")) || "",
+                              edit.id,
+                            ),
+                          );
+                        }
+                      });
+                  }}
+                >
+                  Добавить комментарий
+                </button>
+              </>
+            )}
+            <div className="suggestions">
+              <button
+                onClick={() => {
+                  setDraft(undefined);
+                  setEdit(undefined);
+                }}
+              >
+                Отмена
+              </button>
+              <button
+                className="primary"
+                disabled={busy || !title || !columnId}
+                onClick={() =>
+                  run(async () => {
+                    if (!a) return;
+                    if (draft) {
+                      if (a.demo) {
+                        if (await db.links.get(draft.key))
+                          throw Error("Карточка уже создана");
+                        const n = Date.now();
+                        await db.transaction(
+                          "rw",
+                          db.cards,
+                          db.links,
+                          async () => {
+                            await db.cards.add({
+                              key: id + ":" + n,
+                              accountId: id,
+                              id: n,
+                              title,
+                              description: draft.text,
+                              boardId,
+                              columnId,
+                              due,
+                              done: false,
+                              blocked: false,
+                              priority: urgent ? 1 : 0,
+                              ownerId: responsible
+                                ? Number(responsible)
+                                : undefined,
+                            });
+                            await db.links.add({
+                              key: draft.key,
+                              accountId: id,
+                              cardId: n,
+                              state: "created",
+                            });
+                          },
+                        );
+                      } else
+                        await kaiten.createCard(
+                          a,
+                          (await secret(id, "kaiten")) || "",
+                          draft,
+                          boardId,
+                          columnId,
+                          title,
+                          due,
+                          responsible ? Number(responsible) : undefined,
+                          urgent,
+                        );
+                    } else if (edit) {
+                      if (a.demo)
+                        await db.cards.update(edit.key, {
+                          title,
+                          due,
+                          columnId,
+                          priority: urgent ? 1 : 0,
+                          ownerId: responsible
+                            ? Number(responsible)
+                            : undefined,
+                        });
+                      else
+                        await kaiten.updateCard(
+                          a,
+                          (await secret(id, "kaiten")) || "",
+                          edit.id,
+                          {
+                            title,
+                            due_date: due,
+                            column_id: columnId,
+                            asap: urgent,
+                            ...(responsible
+                              ? { responsible_id: Number(responsible) }
+                              : {}),
+                          },
+                        );
+                    }
+                    setDraft(undefined);
+                    setEdit(undefined);
+                  })
+                }
+              >
+                Подтвердить
+              </button>
+            </div>
+            {status && <p>{status}</p>}
+          </section>
+        </div>
+      )}
+      {setupOpen && (
+        <div className="overlay">
+          <section
+            className="panel form dialog setup-dialog"
+            aria-label="Подключение сервисов"
+          >
+            <div className="setup-progress">
+              Подключение сервисов <span>{setupStep + 1} / 3</span>
+            </div>
+            <h2>
+              {setupStep === 0
+                ? "Яндекс Телемост"
+                : setupStep === 1
+                  ? "Kaiten"
+                  : "Выбор рабочих пространств"}
+            </h2>
+            {setupStep === 0 && (
+              <>
+                <p>
+                  Введите ClientID OAuth-приложения с доступом
+                  telemost-api:chats.read. В приложении Яндекса настройте
+                  Redirect URI https://oauth.yandex.ru/verification_code.
+                </p>
+                <label>
+                  ClientID
+                  <input
+                    value={setupClientId}
+                    onChange={(e) => setSetupClientId(e.target.value)}
+                  />
+                </label>
+                {!setupCode ? (
+                  <button
+                    className="primary"
+                    disabled={!setupClientId || busy}
+                    onClick={() =>
+                      run(async () => {
+                        await beginOAuth(id, setupClientId);
+                        setSetupCode("pending");
+                      })
+                    }
+                  >
+                    Открыть авторизацию Яндекса
+                  </button>
+                ) : (
+                  <>
+                    <p>
+                      Подтвердите доступ на странице Яндекса и вставьте код со
+                      страницы результата.
+                    </p>
+                    <label>
+                      Код подтверждения
+                      <input
+                        value={setupVerificationCode}
+                        onChange={(e) =>
+                          setSetupVerificationCode(e.target.value)
+                        }
+                      />
+                    </label>
+                    <button
+                      className="primary"
+                      disabled={!setupVerificationCode || busy}
+                      onClick={() =>
+                        run(async () => {
+                          const result = await finishOAuth(
+                            id,
+                            setupVerificationCode,
+                          );
+                          await connectYandex(
+                            result.token,
+                            true,
+                            result.expires,
+                          );
+                          setSetupVerificationCode("");
+                          setSetupStep(1);
+                        })
+                      }
+                    >
+                      Подтвердить Телемост
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+            {setupStep === 1 && (
+              <>
+                <p>
+                  Введите HTTPS-адрес организации Kaiten и персональный
+                  API-токен. Токен проверяется чтением текущего пользователя и
+                  досок.
+                </p>
+                <label>
+                  Адрес Kaiten
+                  <input
+                    placeholder="https://company.kaiten.ru"
+                    value={setupKaitenUrl}
+                    onChange={(e) => setSetupKaitenUrl(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Персональный API-токен
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={setupKaitenToken}
+                    onChange={(e) => setSetupKaitenToken(e.target.value)}
+                  />
+                </label>
+              </>
+            )}
+            {setupStep === 2 && (
+              <>
+                <p>
+                  Отметьте чаты Телемоста и доски Kaiten для мониторинга.
+                  Настроить выбор можно и позже в разделе «Интеграции».
+                </p>
+                <h3>Чаты Телемоста</h3>
+                {chats.map((c) => (
+                  <label className="check" key={c.key}>
+                    <input
+                      type="checkbox"
+                      checked={a.chatIds.includes(c.id)}
+                      onChange={(e) =>
+                        save({
+                          chatIds: e.target.checked
+                            ? [...a.chatIds, c.id]
+                            : a.chatIds.filter((x) => x !== c.id),
+                        })
+                      }
+                    />
+                    {c.name}
+                  </label>
+                ))}
+                <h3>Доски Kaiten</h3>
+                {boards.map((b) => (
+                  <label className="check" key={b.key}>
+                    <input
+                      type="checkbox"
+                      checked={a.boardIds.includes(b.id)}
+                      onChange={(e) =>
+                        save({
+                          boardIds: e.target.checked
+                            ? [...a.boardIds, b.id]
+                            : a.boardIds.filter((x) => x !== b.id),
+                        })
+                      }
+                    />
+                    {b.name}
+                  </label>
+                ))}
+              </>
+            )}
+            {status && <p role="status">{status}</p>}
+            <div className="suggestions">
+              <button onClick={() => setSetupOpen(false)}>Закрыть</button>
+              {setupStep === 1 && (
+                <button
+                  disabled={!setupKaitenUrl || !setupKaitenToken || busy}
+                  onClick={() =>
+                    run(async () => {
+                      await connectKaiten(setupKaitenUrl, setupKaitenToken);
+                      setSetupKaitenToken("");
+                      setSetupStep(2);
+                    })
+                  }
+                >
+                  Подключить Kaiten
+                </button>
+              )}
+              {setupStep === 2 ? (
+                <button
+                  className="primary"
+                  onClick={() => {
+                    setSetupOpen(false);
+                    setPage("home");
+                  }}
+                >
+                  Готово
+                </button>
+              ) : (
+                <button
+                  className="primary"
+                  disabled={
+                    busy ||
+                    (setupStep === 0 && !a.yandex) ||
+                    (setupStep === 1 && !a.kaiten)
+                  }
+                  onClick={() => setSetupStep(Math.min(2, setupStep + 1))}
+                >
+                  Далее
+                </button>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+function OAuthForm({
+  disabled,
+  onStart,
+  onFinish,
+}: {
+  disabled: boolean;
+  onStart: (id: string) => void;
+  onFinish: (code: string) => void;
+}) {
+  const [clientId, setClientId] = useState("");
+  const [code, setCode] = useState("");
+  return (
+    <>
+      <h3>OAuth с PKCE</h3>
+      <label>
+        ClientID
+        <input value={clientId} onChange={(e) => setClientId(e.target.value)} />
+      </label>
+      <button
+        disabled={disabled || !clientId}
+        onClick={() => onStart(clientId)}
+      >
+        Получить код Яндекса
+      </button>
+      <label>
+        Код подтверждения
+        <input value={code} onChange={(e) => setCode(e.target.value)} />
+      </label>
+      <button
+        disabled={disabled || !code}
+        onClick={() => {
+          onFinish(code);
+          setCode("");
+        }}
+      >
+        Завершить авторизацию
+      </button>
+    </>
+  );
+}
+function VaultForm({
+  disabled,
+  onSave,
+  onUnlock,
+}: {
+  disabled: boolean;
+  onSave: (p: string) => void;
+  onUnlock: (p: string) => void;
+}) {
+  const [password, setPassword] = useState("");
+  return (
+    <>
+      <label>
+        Пароль хранилища
+        <input
+          type="password"
+          value={password}
+          autoComplete="new-password"
+          onChange={(e) => setPassword(e.target.value)}
+        />
+      </label>
+      <div className="suggestions">
+        <button
+          disabled={disabled || password.length < 12}
+          onClick={() => {
+            onSave(password);
+            setPassword("");
+          }}
+        >
+          Зашифровать токены
+        </button>
+        <button
+          disabled={disabled || !password}
+          onClick={() => {
+            onUnlock(password);
+            setPassword("");
+          }}
+        >
+          Разблокировать
+        </button>
+      </div>
+    </>
+  );
+}
+function TokenForm({
+  label,
+  disabled,
+  onSubmit,
+}: {
+  label: string;
+  disabled: boolean;
+  onSubmit: (t: string) => void;
+}) {
+  const [token, setToken] = useState("");
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit(token);
+        setToken("");
+      }}
+    >
+      <label>
+        API-токен
+        <input
+          type="password"
+          autoComplete="off"
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+        />
+      </label>
+      <button disabled={disabled || !token}>{label}</button>
+    </form>
+  );
+}
+function KaitenForm({
+  url,
+  disabled,
+  onSubmit,
+}: {
+  url: string;
+  disabled: boolean;
+  onSubmit: (u: string, t: string) => void;
+}) {
+  const [address, setAddress] = useState(url);
+  const [token, setToken] = useState("");
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit(address, token);
+        setToken("");
+      }}
+    >
+      <label>
+        Адрес организации
+        <input
+          placeholder="https://company.kaiten.ru"
+          value={address}
+          onChange={(e) => setAddress(e.target.value)}
+        />
+      </label>
+      <label>
+        API-токен
+        <input
+          type="password"
+          autoComplete="off"
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+        />
+      </label>
+      <button disabled={disabled || !address || !token}>
+        Подключить Kaiten
+      </button>
+    </form>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

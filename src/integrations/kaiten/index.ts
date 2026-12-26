@@ -1,0 +1,169 @@
+import { request } from "../http";
+import { db, key } from "../../database";
+import { endpoint } from "../../security";
+import type { Account, Board, Card, Message } from "../../types";
+interface RawCard {
+  id: number;
+  title: string;
+  description?: string;
+  board_id: number;
+  column_id: number;
+  due_date?: string;
+  state?: number;
+  blocked?: boolean;
+  asap?: boolean;
+  responsible_id?: number;
+  owner_id?: number;
+}
+const base = (a: Account) => endpoint(a.kaiten).origin + "/api/v1";
+const normalize = (a: Account, c: RawCard): Card => ({
+  key: key(a.id, c.id),
+  accountId: a.id,
+  id: c.id,
+  title: c.title,
+  description: c.description || "",
+  boardId: c.board_id,
+  columnId: c.column_id,
+  due: c.due_date || "",
+  done: c.state === 3,
+  blocked: !!c.blocked,
+  priority: c.asap ? 1 : 0,
+  ownerId: c.responsible_id ?? c.owner_id,
+});
+export async function currentUser(a: Account, t: string) {
+  return request<{ id: number; full_name: string }>(
+    base(a) + "/users/current",
+    t,
+  );
+}
+export async function boards(a: Account, t: string) {
+  const result: Board[] = [];
+  const spaces = await request<{ id: number }[]>(base(a) + "/spaces", t);
+  for (const s of spaces) {
+    const bs = await request<
+      { id: number; title: string; columns?: { id: number; title: string }[] }[]
+    >(base(a) + "/spaces/" + s.id + "/boards", t);
+    for (const b of bs) {
+      const columns =
+        b.columns ||
+        (await request<{ id: number; title: string }[]>(
+          base(a) + "/boards/" + b.id + "/columns",
+          t,
+        ));
+      result.push({
+        key: key(a.id, b.id),
+        accountId: a.id,
+        id: b.id,
+        name: b.title,
+        columns: columns.map((c) => ({ id: c.id, name: c.title })),
+      });
+    }
+  }
+  return result;
+}
+export async function cards(a: Account, t: string, boardId: number) {
+  const result: Card[] = [];
+  for (let offset = 0; ; offset += 100) {
+    const page = await request<RawCard[]>(
+      base(a) + "/cards?board_id=" + boardId + "&limit=100&offset=" + offset,
+      t,
+    );
+    result.push(...page.map((c) => normalize(a, c)));
+    if (page.length < 100) return result;
+  }
+}
+export async function createCard(
+  a: Account,
+  t: string,
+  m: Message,
+  boardId: number,
+  columnId: number,
+  title: string,
+  due: string,
+  responsible?: number,
+  urgent = false,
+) {
+  const marker = "AIChatManager:" + m.id + ":" + m.chatId;
+  const link = await db.links.get(m.key);
+  if (link)
+    throw Error(
+      "Карточка уже создана или требуется проверка предыдущего запроса",
+    );
+  const existing = await cards(a, t, boardId);
+  if (
+    existing.some(
+      (c) =>
+        c.description.includes(marker) ||
+        c.title.trim().toLowerCase() === title.trim().toLowerCase(),
+    )
+  )
+    throw Error("Найдена похожая карточка");
+  await db.links.add({
+    key: m.key,
+    accountId: a.id,
+    cardId: 0,
+    state: "pending",
+  });
+  const raw = await request<RawCard>(base(a) + "/cards", t, "Bearer", {
+    method: "POST",
+    body: JSON.stringify({
+      title,
+      description: m.text + "\n" + m.chatName + "\n" + marker + "\n" + m.reason,
+      board_id: boardId,
+      column_id: columnId,
+      asap: urgent,
+      ...(responsible ? { responsible_id: responsible } : {}),
+      ...(due ? { due_date: due } : {}),
+    }),
+  });
+  const card = normalize(a, raw);
+  await db.transaction("rw", db.links, db.cards, async () => {
+    await db.links.put({
+      key: m.key,
+      accountId: a.id,
+      cardId: card.id,
+      state: "created",
+    });
+    await db.cards.put(card);
+  });
+  return card;
+}
+export async function updateCard(
+  a: Account,
+  t: string,
+  id: number,
+  patch: {
+    title?: string;
+    due_date?: string;
+    column_id?: number;
+    asap?: boolean;
+    responsible_id?: number;
+  },
+) {
+  const c = normalize(
+    a,
+    await request<RawCard>(base(a) + "/cards/" + id, t, "Bearer", {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  );
+  await db.cards.put(c);
+  return c;
+}
+export async function comments(a: Account, t: string, id: number) {
+  return request<{ id: number; text: string }[]>(
+    base(a) + "/cards/" + id + "/comments",
+    t,
+  );
+}
+export async function addComment(
+  a: Account,
+  t: string,
+  id: number,
+  text: string,
+) {
+  return request(base(a) + "/cards/" + id + "/comments", t, "Bearer", {
+    method: "POST",
+    body: JSON.stringify({ text }),
+  });
+}
