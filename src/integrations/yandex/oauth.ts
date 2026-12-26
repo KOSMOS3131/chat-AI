@@ -51,10 +51,11 @@ export async function beginDeviceAuthorization(clientId: string) {
     throw Error("Яндекс вернул некорректный адрес авторизации");
   }
   if (
-    verificationUrl.protocol !== "https:" ||
-    !["oauth.yandex.ru", "oauth.yandex.com"].includes(
-      verificationUrl.hostname,
+    ![authOrigin, "https://oauth.yandex.com", "https://ya.ru"].includes(
+      verificationUrl.origin,
     ) ||
+    verificationUrl.username ||
+    verificationUrl.password ||
     verificationUrl.pathname.replace(/\/+$/, "") !== "/device"
   )
     throw Error("Яндекс вернул неизвестный адрес авторизации");

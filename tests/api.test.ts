@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { newAccount } from "../src/types";
 import { db, removeAccount } from "../src/database";
 import * as yandex from "../src/integrations/yandex";
+import { beginDeviceAuthorization } from "../src/integrations/yandex/oauth";
 import * as kaiten from "../src/integrations/kaiten";
 import { saveVault, unlockVault, deleteVault } from "../src/security/vault";
 import { secret, setSecret, clearSecrets } from "../src/security";
@@ -13,6 +14,43 @@ function response(data: unknown) {
   });
 }
 afterEach(() => vi.unstubAllGlobals());
+describe("Yandex device authorization", () => {
+  function mockDeviceResponse(verificationUrl: string) {
+    vi.stubGlobal("chrome", {
+      permissions: { request: vi.fn().mockResolvedValue(true) },
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response({
+      device_code: "fixture-device",
+      user_code: "fixture-user",
+      verification_url: verificationUrl,
+      interval: 5,
+      expires_in: 300,
+    })));
+  }
+
+  it.each([
+    "https://ya.ru/device",
+    "https://oauth.yandex.ru/device",
+    "https://oauth.yandex.com/device",
+  ])("accepts the Yandex verification URL %s", async (url) => {
+    mockDeviceResponse(url);
+    const result = await beginDeviceAuthorization("fixture-client");
+    expect(result.authorization.verificationUrl).toBe(url);
+  });
+
+  it.each([
+    "https://ya.ru.example.com/device",
+    "http://ya.ru/device",
+    "https://ya.ru:8443/device",
+    "https://ya.ru/other",
+    "https://user@ya.ru/device",
+  ])("rejects an untrusted verification URL %s", async (url) => {
+    mockDeviceResponse(url);
+    await expect(beginDeviceAuthorization("fixture-client")).rejects.toThrow(
+      "Яндекс вернул неизвестный адрес авторизации",
+    );
+  });
+});
 describe("official API fixture contracts", () => {
   it("encodes chat IDs, paginates chat list and normalizes thread replies", async () => {
     const account = newAccount("fixture");
