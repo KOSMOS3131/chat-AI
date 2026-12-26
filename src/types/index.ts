@@ -90,6 +90,7 @@ export interface Board {
   accountId: string;
   id: number;
   name: string;
+  spaceId?: number;
   columns: { id: number; name: string }[];
 }
 export interface Card {
@@ -105,6 +106,8 @@ export interface Card {
   blocked: boolean;
   priority: number;
   ownerId?: number;
+  responsibleId?: number | null;
+  spaceId?: number;
 }
 export interface Notice {
   key: string;

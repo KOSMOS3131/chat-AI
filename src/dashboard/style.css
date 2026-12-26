@@ -471,6 +471,14 @@ header {
   font-size: 11px;
   margin-top: 6px;
 }
+.task-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--accent);
+}
 .empty {
   padding: 35px 20px;
   text-align: center;

@@ -244,10 +244,14 @@ async function runSync(a: Account, force: boolean) {
       async () => {
         const t = await secret(a.id, "kaiten");
         if (!t) throw Error("token");
+        if (!a.profile.kaitenId.trim()) {
+          const user = await kaiten.currentUser(a, t);
+          await db.accounts.update(a.id, { "profile.kaitenId": String(user.id) });
+        }
         const boards = await kaiten.boards(a, t);
         await db.boards.bulkPut(boards);
         for (const b of boards.filter((b) => a.boardIds.includes(b.id))) {
-          const cards = await kaiten.cards(a, t, b.id);
+          const cards = await kaiten.cards(a, t, b.id, b.spaceId);
           const previous = await db.cards
             .where("accountId")
             .equals(a.id)

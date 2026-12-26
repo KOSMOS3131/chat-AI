@@ -72,6 +72,63 @@ describe("Yandex PKCE authorization", () => {
   });
 });
 describe("official API fixture contracts", () => {
+  it("identifies assigned Kaiten tasks and links to their actual spaces", async () => {
+    const account = newAccount("fixture");
+    account.kaiten = "https://test.kaiten.ru";
+    account.profile.kaitenId = "7";
+    const raw = { title: "Task", board_id: 1, column_id: 2, state: 2 };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        response([
+          {
+            ...raw,
+            id: 11,
+            owner_id: 8,
+            members: [{ id: 7, type: 2 }],
+            board: { spaces: [{ id: 9, primary_path: true }] },
+          },
+          {
+            ...raw,
+            id: 12,
+            owner_id: 7,
+            members: [
+              { id: 7, type: 1 },
+              { id: 8, type: 2 },
+            ],
+          },
+          { ...raw, id: 13, owner_id: 7, members: [] },
+          { ...raw, id: 14, responsible_id: 7, state: 3 },
+          { ...raw, id: 15, responsible_id: 7 },
+        ]),
+      ),
+    );
+    const cards = await kaiten.cards(account, "token", 1, 4);
+    expect(
+      cards
+        .filter((card) => kaiten.isMyTask(account, card))
+        .map((card) => card.id),
+    ).toEqual([11, 15]);
+    expect(kaiten.cardUrl(account, cards[0])).toBe(
+      "https://test.kaiten.ru/space/9/boards/card/11",
+    );
+    expect(kaiten.cardUrl(account, cards[1])).toBe(
+      "https://test.kaiten.ru/space/4/boards/card/12",
+    );
+    expect(
+      kaiten.isMyTask(account, {
+        ...cards[0],
+        responsibleId: undefined,
+        ownerId: 7,
+      }),
+    ).toBe(false);
+    expect(
+      kaiten.isMyTask(
+        { ...account, profile: { ...account.profile, kaitenId: "" } },
+        cards[0],
+      ),
+    ).toBe(false);
+  });
   it("encodes chat IDs, paginates chat list and normalizes thread replies", async () => {
     const account = newAccount("fixture");
     account.profile.yandexId = "me";
@@ -175,7 +232,7 @@ describe("official API fixture contracts", () => {
       7,
       true,
     );
-    expect(card).toMatchObject({ ownerId: 7, priority: 1 });
+    expect(card).toMatchObject({ responsibleId: 7, priority: 1 });
     expect(JSON.parse(mock.mock.calls[1][1].body)).toMatchObject({
       responsible_id: 7,
       asap: true,

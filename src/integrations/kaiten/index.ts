@@ -12,11 +12,13 @@ interface RawCard {
   state?: number;
   blocked?: boolean;
   asap?: boolean;
-  responsible_id?: number;
+  responsible_id?: number | null;
   owner_id?: number;
+  members?: { id: number; type: number }[];
+  board?: { spaces?: { id: number; primary_path?: boolean }[] };
 }
 const base = (a: Account) => endpoint(a.kaiten).origin + "/api/v1";
-const normalize = (a: Account, c: RawCard): Card => ({
+const normalize = (a: Account, c: RawCard, spaceId?: number): Card => ({
   key: key(a.id, c.id),
   accountId: a.id,
   id: c.id,
@@ -28,8 +30,29 @@ const normalize = (a: Account, c: RawCard): Card => ({
   done: c.state === 3,
   blocked: !!c.blocked,
   priority: c.asap ? 1 : 0,
-  ownerId: c.responsible_id ?? c.owner_id,
+  ownerId: c.owner_id,
+  responsibleId: c.members
+    ? (c.members.find((member) => member.type === 2)?.id ?? null)
+    : (c.responsible_id ?? null),
+  spaceId:
+    c.board?.spaces?.find((space) => space.primary_path)?.id ??
+    c.board?.spaces?.[0]?.id ??
+    spaceId,
 });
+export function isMyTask(a: Account, card: Card) {
+  return (
+    !card.done &&
+    (a.demo ||
+      (!!a.profile.kaitenId.trim() &&
+        card.responsibleId != null &&
+        String(card.responsibleId) === a.profile.kaitenId.trim()))
+  );
+}
+export function cardUrl(a: Account, card: Card, board?: Board) {
+  const spaceId = card.spaceId ?? board?.spaceId;
+  if (a.demo || !a.kaiten || !spaceId) return undefined;
+  return endpoint(a.kaiten).origin + `/space/${spaceId}/boards/card/${card.id}`;
+}
 export async function currentUser(a: Account, t: string) {
   return request<{ id: number; full_name: string }>(
     base(a) + "/users/current",
@@ -55,20 +78,26 @@ export async function boards(a: Account, t: string) {
         accountId: a.id,
         id: b.id,
         name: b.title,
+        spaceId: s.id,
         columns: columns.map((c) => ({ id: c.id, name: c.title })),
       });
     }
   }
   return result;
 }
-export async function cards(a: Account, t: string, boardId: number) {
+export async function cards(
+  a: Account,
+  t: string,
+  boardId: number,
+  spaceId?: number,
+) {
   const result: Card[] = [];
   for (let offset = 0; ; offset += 100) {
     const page = await request<RawCard[]>(
       base(a) + "/cards?board_id=" + boardId + "&limit=100&offset=" + offset,
       t,
     );
-    result.push(...page.map((c) => normalize(a, c)));
+    result.push(...page.map((c) => normalize(a, c, spaceId)));
     if (page.length < 100) return result;
   }
 }

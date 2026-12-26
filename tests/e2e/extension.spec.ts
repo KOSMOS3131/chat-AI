@@ -107,6 +107,78 @@ test("MV3 required authorization and demo workflow", async () => {
     await expect(page.locator("nav")).toHaveCount(0);
     await page.getByRole("button", { name: "Готово", exact: true }).click();
     await expect(page.locator("nav")).toBeVisible();
+    await page.evaluate(async () => {
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open("ai-chat-manager");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      await new Promise<void>((resolve, reject) => {
+        const tx = database.transaction(["accounts", "cards"], "readwrite");
+        const accounts = tx.objectStore("accounts").getAll();
+        accounts.onsuccess = () => {
+          const account = accounts.result.find((item) => !item.demo);
+          for (const [id, title, responsibleId] of [
+            [11, "Моя карточка", 1],
+            [12, "Чужая карточка", 2],
+          ]) {
+            tx.objectStore("cards").put({
+              key: account.id + ":" + id,
+              accountId: account.id,
+              id,
+              title,
+              responsibleId,
+              spaceId: 9,
+              boardId: 1,
+              columnId: 2,
+              done: false,
+              due: "",
+              blocked: false,
+              priority: 0,
+              description: "",
+            });
+          }
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      database.close();
+    });
+    await page.reload();
+    await expect(page.getByText("Моя карточка", { exact: true })).toBeVisible();
+    await expect(page.getByText("Чужая карточка", { exact: true })).toHaveCount(
+      0,
+    );
+    await expect(
+      page.getByRole("link", { name: "Открыть в Kaiten" }),
+    ).toHaveAttribute(
+      "href",
+      "https://fixture.kaiten.ru/space/9/boards/card/11",
+    );
+    await page
+      .locator("nav")
+      .getByRole("button", { name: /Мои задачи/ })
+      .click();
+    await expect(page.getByText("Моя карточка", { exact: true })).toBeVisible();
+    await expect(page.getByText("Чужая карточка", { exact: true })).toHaveCount(
+      0,
+    );
+    await expect(
+      page.getByRole("link", { name: "Открыть в Kaiten" }),
+    ).toHaveAttribute(
+      "href",
+      "https://fixture.kaiten.ru/space/9/boards/card/11",
+    );
+    await page
+      .locator("nav")
+      .getByRole("button", { name: "Kaiten", exact: true })
+      .click();
+    await expect(
+      page.getByText("Чужая карточка", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Открыть в Kaiten" }),
+    ).toHaveCount(2);
     await page.getByRole("button", { name: "Настройки", exact: true }).click();
     await page
       .getByRole("button", { name: "Открыть демо", exact: true })
@@ -121,9 +193,17 @@ test("MV3 required authorization and demo workflow", async () => {
     });
     await page.getByRole("button", { name: "Сообщения", exact: true }).click();
     await expect(page.getByText("2 записей", { exact: true })).toBeVisible();
-    await expect(page.getByText("@alex, проверь доступность VPN до конца дня, пожалуйста.")).toBeVisible();
-    await expect(page.getByText("@alex, нужно согласовать план релиза.")).toBeVisible();
-    await expect(page.getByText("Алексей, когда будет готов отчёт по миграции?")).toHaveCount(0);
+    await expect(
+      page.getByText(
+        "@alex, проверь доступность VPN до конца дня, пожалуйста.",
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByText("@alex, нужно согласовать план релиза."),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Алексей, когда будет готов отчёт по миграции?"),
+    ).toHaveCount(0);
     await page
       .getByRole("button", { name: "Поручения", exact: false })
       .first()

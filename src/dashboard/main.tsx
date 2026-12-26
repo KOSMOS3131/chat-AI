@@ -308,13 +308,28 @@ function App() {
     setSearch("");
   }
   const open = messages.filter((m) => !m.resolved);
+  const myTasks = a ? cards.filter((card) => kaiten.isMyTask(a, card)) : [];
+  const taskDataNeedsSync =
+    !!a && !a.demo && !!a.kaiten &&
+    (!a.profile.kaitenId.trim() ||
+      cards.some((card) => card.responsibleId === undefined));
+  const taskLink = (card: Card) => {
+    const url = a && kaiten.cardUrl(a, card, boards.find((board) => board.id === card.boardId));
+    return (
+      url && (
+        <a className="task-link" href={url} target="_blank" rel="noopener noreferrer">
+          Открыть в Kaiten <ExternalLink size={12} />
+        </a>
+      )
+    );
+  };
   const count = (p: string) =>
     p === "overdue"
-      ? cards.filter(overdue).length
+      ? myTasks.filter(overdue).length
       : p === "notifications"
         ? notices.filter((n) => !n.read).length
         : p === "tasks"
-          ? cards.filter((c) => !c.done).length
+          ? myTasks.length
           : open.filter((m) => m.category.includes(p as never)).length;
   const filtered = messages
     .filter(
@@ -896,7 +911,7 @@ function App() {
                           Все →
                         </button>
                       </div>
-                      {cards.slice(0, 5).map((c) => (
+                      {myTasks.slice(0, 5).map((c) => (
                         <div className="task" key={c.key}>
                           <span
                             className={"task-dot " + (overdue(c) ? "red" : "")}
@@ -907,11 +922,16 @@ function App() {
                               {c.due ? fmt(Date.parse(c.due)) : "Без срока"} ·{" "}
                               {c.blocked ? "Заблокировано" : "В работе"}
                             </small>
+                            {taskLink(c)}
                           </div>
                         </div>
                       ))}
-                      {!cards.length && (
-                        <div className="empty">Нет карточек</div>
+                      {!myTasks.length && (
+                        <div className="empty">
+                          {taskDataNeedsSync
+                            ? "Обновите синхронизацию с Kaiten"
+                            : "Нет назначенных вам задач"}
+                        </div>
                       )}
                       <div className="panel-head">
                         <h2>Подключения</h2>
@@ -977,16 +997,10 @@ function App() {
               )}
               {["tasks", "kaiten", "overdue"].includes(page) && (
                 <section className="panel">
-                  {cards
-                    .filter((c) =>
-                      page === "overdue"
-                        ? overdue(c)
-                        : page === "tasks"
-                          ? !c.done &&
-                            (!a.profile.kaitenId ||
-                              String(c.ownerId) === a.profile.kaitenId)
-                          : true,
-                    )
+                  {taskDataNeedsSync && (
+                    <p className="muted">Обновите синхронизацию с Kaiten для загрузки актуальных ответственных и ссылок.</p>
+                  )}
+                  {(page === "kaiten" ? cards : page === "overdue" ? myTasks.filter(overdue) : myTasks)
                     .map((c) => (
                       <div className="task" key={c.key}>
                         <span
@@ -1003,6 +1017,7 @@ function App() {
                                 ? "Заблокировано"
                                 : "В работе"}
                           </small>
+                          {taskLink(c)}
                         </div>
                         <button
                           onClick={() => {
@@ -1010,7 +1025,7 @@ function App() {
                             setTitle(c.title);
                             setDue(c.due.slice(0, 10));
                             setColumnId(c.columnId);
-                            setResponsible(c.ownerId ? String(c.ownerId) : "");
+                            setResponsible(c.responsibleId ? String(c.responsibleId) : "");
                             setUrgent(!!c.priority);
                             setCardComments([]);
                             setComment("");
@@ -1996,7 +2011,7 @@ function App() {
                               done: false,
                               blocked: false,
                               priority: urgent ? 1 : 0,
-                              ownerId: responsible
+                              responsibleId: responsible
                                 ? Number(responsible)
                                 : undefined,
                             });
@@ -2027,7 +2042,7 @@ function App() {
                           due,
                           columnId,
                           priority: urgent ? 1 : 0,
-                          ownerId: responsible
+                          responsibleId: responsible
                             ? Number(responsible)
                             : undefined,
                         });

@@ -1,10 +1,10 @@
-# AI Chat Manager 0.1.10
+# AI Chat Manager 0.1.11
 
 Автономное расширение Manifest V3 на React, TypeScript, Vite, Tailwind и IndexedDB (Dexie).
 
 ## Установка
 
-1. Распакуйте AIChatManager-v0.1.10.zip в отдельную папку.
+1. Распакуйте AIChatManager-v0.1.11.zip в отдельную папку.
 2. Откройте chrome://extensions или edge://extensions и включите режим разработчика.
 3. Выберите «Загрузить распакованное расширение», указав папку с manifest.json.
 4. Нажмите иконку расширения. Из Popup можно открыть полноценную страницу или боковую панель (если API доступен).
