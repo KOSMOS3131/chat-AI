@@ -43,6 +43,7 @@ import {
   type Card,
   type Board,
   type PlannerTask,
+  type PromptTemplate,
 } from "../types";
 import {
   grant,
@@ -142,6 +143,9 @@ function App() {
   }, []);
   const [theme, setTheme] = useState(localStorage.getItem("theme") || "light");
   const [search, setSearch] = useState("");
+  const [messageLimit, setMessageLimit] = useState(100);
+  const [cardLimit, setCardLimit] = useState(100);
+  const [days, setDays] = useState(1);
   const [chatFilter, setChatFilter] = useState("");
   const [focusedMessageKey, setFocusedMessageKey] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -170,19 +174,77 @@ function App() {
     [id],
     false,
   );
+  const messageSections = [
+    "messages",
+    "mentions",
+    "questions",
+    "assignments",
+    "commitments",
+    "incidents",
+  ];
   const messages =
-    useLiveQuery(
-      () => db.messages.where("accountId").equals(id).toArray(),
-      [id],
-    ) || [];
+    useLiveQuery(async () => {
+      if (!id) return [];
+      const history = db.messages
+        .where("[accountId+time]")
+        .between([id, 0], [id, Infinity]);
+      if (page === "home") return history.reverse().limit(100).toArray();
+      if (messageSections.includes(page))
+        return history.reverse().limit(messageLimit).toArray();
+      if (page === "reports")
+        return db.messages
+          .where("[accountId+time]")
+          .between([id, Date.now() - days * 86400000], [id, Infinity])
+          .toArray();
+      return [];
+    }, [id, page, messageLimit, days]) || [];
   const cards =
-    useLiveQuery(
-      () => db.cards.where("accountId").equals(id).toArray(),
-      [id],
-    ) || [];
+    useLiveQuery(async () => {
+      if (!id) return [];
+      const accountCards = db.cards.where("accountId").equals(id);
+      if (page === "home")
+        return accountCards.filter((card) => !!a && kaiten.isMyTask(a, card)).limit(5).toArray();
+      if (["tasks", "kaiten", "overdue"].includes(page))
+        return accountCards.limit(cardLimit).toArray();
+      if (["planner", "reports"].includes(page)) return accountCards.toArray();
+      if (page === "notifications") {
+        const notices = await db.notifications.where("accountId").equals(id).toArray();
+        const ids = new Set(notices.map((notice) => notice.cardId).filter((cardId): cardId is number => cardId !== undefined));
+        return ids.size ? accountCards.filter((card) => ids.has(card.id)).toArray() : [];
+      }
+      return [];
+    }, [id, page, cardLimit, a?.profile.kaitenId, a?.demo]) || [];
+  const messageCounts = useLiveQuery(async () => {
+    const counts: Record<string, number> = { $total: 0 };
+    if (!id) return counts;
+    await db.messages.where("accountId").equals(id).each((message) => {
+      counts.$total++;
+      if (message.resolved) return;
+      for (const category of message.category)
+        counts[category] = (counts[category] || 0) + 1;
+    });
+    return counts;
+  }, [id]) || {};
+  const taskCounts = useLiveQuery(async () => {
+    if (!a) return { mine: 0, overdue: 0, needsSync: false, total: 0 };
+    const all = db.cards.where("accountId").equals(id);
+    const mine = all.filter((card) => kaiten.isMyTask(a, card));
+    const needsSync = await all.filter((card) =>
+      !card.done && (card.responsibleId === undefined || card.participantIds === undefined),
+    ).count();
+    return {
+      mine: await mine.count(),
+      overdue: await mine.filter(overdue).count(),
+      needsSync: needsSync > 0 || !a.profile.kaitenId.trim(),
+      total: await all.count(),
+    };
+  }, [id, a?.profile.kaitenId, a?.demo]) || { mine: 0, overdue: 0, needsSync: false, total: 0 };
   const notices =
     useLiveQuery(
-      () => db.notifications.where("accountId").equals(id).toArray(),
+      async () =>
+        (await db.notifications.where("accountId").equals(id).toArray()).filter(
+          (notice) => !notice.read,
+        ),
       [id],
     ) || [];
   const cursors =
@@ -242,7 +304,15 @@ function App() {
   const [taskRole, setTaskRole] = useState<kaiten.TaskRole>("any");
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState("");
-  const [days, setDays] = useState(1);
+  const [templateName, setTemplateName] = useState("");
+  const [templatePrompt, setTemplatePrompt] = useState("");
+  const [editingTemplate, setEditingTemplate] = useState("");
+  const [templateEditorOpen, setTemplateEditorOpen] = useState(false);
+  const promptTemplates = useLiveQuery(
+    () => id ? db.promptTemplates.where("accountId").equals(id).sortBy("updatedAt") : Promise.resolve([] as PromptTemplate[]),
+    [id],
+    [],
+  );
   const [reportKind, setReportKind] = useState("all");
   const [windowId, setWindowId] = useState<number>();
   const [setupOpen, setSetupOpen] = useState(false);
@@ -343,6 +413,8 @@ function App() {
     setActive(id);
     localStorage.setItem("active", id);
     setTaskRole("any");
+    setMessageLimit(100);
+    setCardLimit(100);
     setPlannerEditingKey("");
     setPlannerTitle("");
     setPlannerDescription("");
@@ -468,8 +540,9 @@ function App() {
     setSearch("");
     setChatFilter("");
     setTaskRole("any");
+    setMessageLimit(100);
+    setCardLimit(100);
   }
-  const open = messages.filter((m) => !m.resolved);
   const myTasks = a ? cards.filter((card) => kaiten.isMyTask(a, card)) : [];
   const orderedTasks = extension ? [...myTasks].sort((a, b) =>
     Number(a.done) - Number(b.done) ||
@@ -481,10 +554,7 @@ function App() {
     (page !== "overdue" || overdue(card)) &&
     (!extension || matchesCard(card))
   ) : [];
-  const taskDataNeedsSync =
-    !!a && !a.demo && !!a.kaiten &&
-    (!a.profile.kaitenId.trim() ||
-      cards.some((card) => !card.done && (card.responsibleId === undefined || card.participantIds === undefined)));
+  const taskDataNeedsSync = !!a && !a.demo && !!a.kaiten && taskCounts.needsSync;
   const taskLink = (card: Card) => {
     const url = a && kaiten.cardUrl(a, card, boards.find((board) => board.id === card.boardId));
     return (
@@ -504,12 +574,12 @@ function App() {
   });
   const count = (p: string) =>
     p === "overdue"
-      ? myTasks.filter(overdue).length
+      ? taskCounts.overdue
       : p === "notifications"
         ? notices.filter((n) => !n.read).length
         : p === "tasks"
-          ? myTasks.length
-          : open.filter((m) => m.category.includes(p as never)).length;
+          ? taskCounts.mine
+          : messageCounts[p] || 0;
   const filtered = messages
     .filter(
       (m) =>
@@ -1325,6 +1395,11 @@ function App() {
                     </p>
                   )}
                   {messageList(filtered)}
+                  {messages.length >= messageLimit && (
+                    <button className="text-button" onClick={() => setMessageLimit((limit) => limit + 100)}>
+                      Загрузить ещё сообщения
+                    </button>
+                  )}
                 </section>
               )}
               {["tasks", "kaiten", "overdue"].includes(page) && (
@@ -1371,6 +1446,11 @@ function App() {
                         </button>
                       </div>
                     ))}
+                  {cards.length >= cardLimit && (
+                    <button className="text-button" onClick={() => setCardLimit((limit) => limit + 100)}>
+                      Загрузить ещё задачи
+                    </button>
+                  )}
                 </section>
               )}
               {page === "planner" && (
@@ -2142,6 +2222,32 @@ function App() {
               {page === "assistant" && (!extension || !selection) && (
                 <section className="panel form">
                   <h2>Спросите о рабочем дне</h2>
+                  <div className="prompt-template-head">
+                    <h3>Мои шаблоны</h3>
+                    <button onClick={() => { setEditingTemplate(""); setTemplateName(""); setTemplatePrompt(""); setTemplateEditorOpen(true); }}>
+                      <Plus size={15} /> Новый шаблон
+                    </button>
+                  </div>
+                  {promptTemplates.length > 0 && <div className="suggestions">
+                    {promptTemplates.map((template) => <div className="prompt-template" key={template.key}>
+                      <button onClick={() => setQuestion(template.prompt)} title="Вставить шаблон в вопрос">{template.name}</button>
+                      <button aria-label={`Изменить шаблон ${template.name}`} onClick={() => { setEditingTemplate(template.key); setTemplateName(template.name); setTemplatePrompt(template.prompt); setTemplateEditorOpen(true); }}>Изменить</button>
+                      <button aria-label={`Удалить шаблон ${template.name}`} onClick={() => void run(() => db.promptTemplates.delete(template.key))}>Удалить</button>
+                    </div>)}
+                  </div>}
+                  {templateEditorOpen && <div className="prompt-template-editor">
+                    <label>Название шаблона<input value={templateName} onChange={(e) => setTemplateName(e.target.value)} placeholder="Например, Итоги дня" /></label>
+                    <label>Текст запроса<textarea value={templatePrompt} onChange={(e) => setTemplatePrompt(e.target.value)} placeholder="Что важно учесть при ответе?" /></label>
+                    <div className="suggestions">
+                      <button className="primary" disabled={!templateName.trim() || !templatePrompt.trim()} onClick={() => void run(async () => {
+                        if (!id) return;
+                        const template: PromptTemplate = { key: editingTemplate || crypto.randomUUID(), accountId: id, name: templateName.trim(), prompt: templatePrompt.trim(), updatedAt: Date.now() };
+                        await db.promptTemplates.put(template);
+                        setEditingTemplate(""); setTemplateName(""); setTemplatePrompt(""); setTemplateEditorOpen(false);
+                      })}>Сохранить шаблон</button>
+                      <button onClick={() => { setEditingTemplate(""); setTemplateName(""); setTemplatePrompt(""); setTemplateEditorOpen(false); }}>Свернуть</button>
+                    </div>
+                  </div>}
                   <div className="suggestions">
                     {[
                       "Кто ожидает от меня ответа?",
@@ -2163,9 +2269,19 @@ function App() {
                     className="primary"
                     disabled={!question || busy}
                     onClick={() =>
-                      run(async () =>
-                        setResult(await answer(extension ? { ...a, ai: { ...a.ai, provider: "local" } } : a, question, messages, cards)),
-                      )
+                      run(async () => {
+                        if (!a) return;
+                        const [requestedMessages, requestedCards] = await Promise.all([
+                          db.messages.where("accountId").equals(id).toArray(),
+                          db.cards.where("accountId").equals(id).toArray(),
+                        ]);
+                        setResult(await answer(
+                          extension ? { ...a, ai: { ...a.ai, provider: "local" } } : a,
+                          question,
+                          requestedMessages,
+                          requestedCards,
+                        ));
+                      })
                     }
                   >
                     <Sparkles size={16} /> Спросить
@@ -2288,7 +2404,7 @@ function App() {
                       </div>
                     ))}
                   <p>
-                    Сообщений: {messages.length} · Карточек: {cards.length}
+                    Сообщений: {messageCounts.$total || 0} · Карточек: {taskCounts.total}
                   </p>
                   <p>
                     {desktop ? "Desktop-приложение" : "Предпросмотр"}

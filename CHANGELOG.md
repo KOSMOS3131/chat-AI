@@ -1,3 +1,7 @@
+# 0.1.35
+
+- Added locally stored prompt templates to the AI assistant.
+
 # 0.1.34
 
 - Telemost private chats and their previously cached messages are removed from monitoring.

@@ -129,6 +129,13 @@ export interface PlannerTask {
   error?: string;
   updatedAt: number;
 }
+export interface PromptTemplate {
+  key: string;
+  accountId: string;
+  name: string;
+  prompt: string;
+  updatedAt: number;
+}
 export interface Notice {
   key: string;
   accountId: string;

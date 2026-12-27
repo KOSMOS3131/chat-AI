@@ -8,6 +8,7 @@ import type {
   PlannerTask,
   Notice,
   Cursor,
+  PromptTemplate,
 } from "../types";
 export interface EncryptedAuthorization {
   iv: Uint8Array<ArrayBuffer>;
@@ -37,6 +38,7 @@ class Database extends Dexie {
     string
   >;
   plannerTasks!: Table<PlannerTask, string>;
+  promptTemplates!: Table<PromptTemplate, string>;
   constructor() {
     super("ai-chat-manager");
     this.version(1).stores({
@@ -57,6 +59,7 @@ class Database extends Dexie {
     });
     this.version(3).stores({ rememberedAuth: "accountId" });
     this.version(4).stores({ plannerTasks: "key,accountId,[accountId+updatedAt]" });
+    this.version(5).stores({ promptTemplates: "key,accountId,[accountId+updatedAt]" });
   }
 }
 export const db = new Database();
