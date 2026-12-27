@@ -6,12 +6,12 @@
 
 Последний опубликованный релиз доступен на [GitHub Releases](https://github.com/KOSMOS3131/chat-AI/releases/latest).
 
-| Платформа | Установщик версии 0.1.16 |
+| Платформа | Установщик версии 0.1.19 |
 |---|---|
-| Windows 64-bit | [AI Chat Manager (.exe)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.16/AI.Chat.Manager_0.1.16_x64-setup.exe) |
-| macOS Apple Silicon (M-серия) | [AI Chat Manager (.dmg)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.16/AI.Chat.Manager_0.1.16_aarch64.dmg) |
-| macOS Intel | [AI Chat Manager (.dmg)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.16/AI.Chat.Manager_0.1.16_x64.dmg) |
-| Chrome / Edge | [Расширение (.zip)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.16/AIChatManager-v0.1.16.zip) |
+| Windows 64-bit | [AI Chat Manager (.exe)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.19/AI.Chat.Manager_0.1.19_x64-setup.exe) |
+| macOS Apple Silicon (M-серия) | [AI Chat Manager (.dmg)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.19/AI.Chat.Manager_0.1.19_aarch64.dmg) |
+| macOS Intel | [AI Chat Manager (.dmg)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.19/AI.Chat.Manager_0.1.19_x64.dmg) |
+| Chrome / Edge | [Расширение (.zip)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.19/AIChatManager-v0.1.19.zip) |
 
 [Все релизы и история версий](https://github.com/KOSMOS3131/chat-AI/releases)
 

@@ -1,3 +1,7 @@
+# 0.1.19
+
+- Added a version and update check under the sidebar logo, with a highlighted download button when a newer extension release is available.
+
 # 0.1.18
 
 - Добавлены быстрый поиск по сообщениям и задачам, а также меню действий для выделенного текста.

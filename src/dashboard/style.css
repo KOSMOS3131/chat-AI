@@ -135,6 +135,41 @@ a {
   font-weight: 400;
   margin-top: 3px;
 }
+.sidebar-version {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -12px 6px 20px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.sidebar-version-check {
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+}
+.sidebar-version-check:hover:not(:disabled) {
+  color: var(--accent);
+}
+.sidebar-update {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--accent);
+  color: white;
+  font-size: 10px;
+  font-weight: 650;
+}
+.sidebar-update:hover {
+  filter: brightness(1.08);
+}
 .logo {
   background: #6555d8;
   color: white;
