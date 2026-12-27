@@ -1554,7 +1554,12 @@ function App() {
                         onSubmit={(u, t) => run(() => connectKaiten(u, t))}
                       />
                     )}
-                    <h3>Доски для мониторинга</h3>
+                    <div className="kaiten-monitoring-heading">
+                      <h3>Что отслеживать</h3>
+                      <p className="muted">
+                        На выбранных досках проверяются просроченные карточки и изменения срока, колонки и блокировки.
+                      </p>
+                    </div>
                     <KaitenBoardPicker
                       boards={boards}
                       selectedBoardIds={a.boardIds}
@@ -2739,6 +2744,7 @@ function KaitenBoardPicker({
   onChange: (boardIds: number[]) => void;
 }) {
   const [selectedSpaceId, setSelectedSpaceId] = useState<number>();
+  const [query, setQuery] = useState("");
   const spaceMap = new Map<number, string>();
   for (const board of boards) {
     const placements = board.spaces?.length
@@ -2754,10 +2760,15 @@ function KaitenBoardPicker({
     ? selectedSpaceId
     : spaces[0]?.id;
   const visibleBoards = boards.filter((board) =>
-    board.spaces?.length
+    (board.spaces?.length
       ? board.spaces.some((space) => space.id === activeSpaceId)
-      : board.spaceId === activeSpaceId,
+      : board.spaceId === activeSpaceId) &&
+    board.name.toLocaleLowerCase("ru").includes(query.trim().toLocaleLowerCase("ru")),
   );
+  const selectedBoards = selectedBoardIds.map((boardId) => boards.find((board) => board.id === boardId));
+  const selectedSpaceCount = new Set(
+    selectedBoards.flatMap((board) => board?.spaces?.map((space) => space.id) ?? (board?.spaceId != null ? [board.spaceId] : [])),
+  ).size;
   return (
     <div className="kaiten-board-picker">
       <label>
@@ -2772,6 +2783,15 @@ function KaitenBoardPicker({
             <option key={space.id} value={space.id}>{space.name}</option>
           ))}
         </select>
+      </label>
+      <label className="kaiten-board-search">
+        Найти доску
+        <input
+          type="search"
+          placeholder="Название доски"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
       </label>
       <div className="kaiten-board-list" aria-label="Доски пространства">
         {visibleBoards.length ? visibleBoards.map((board) => (
@@ -2790,10 +2810,13 @@ function KaitenBoardPicker({
             {board.name}
             {(board.spaces?.length ?? 0) > 1 && <span className="muted">Общая доска</span>}
           </label>
-        )) : <p className="muted">В этом пространстве нет досок.</p>}
+        )) : <p className="muted">{boards.length ? "Подходящие доски не найдены." : "Доски не загружены. Подключите Kaiten или обновите данные."}</p>}
       </div>
-      <section className="kaiten-selected-boards" aria-label="Выбранные доски для мониторинга">
-        <h4>Выбранные доски ({selectedBoardIds.length})</h4>
+      <details className="kaiten-selected-boards">
+        <summary>
+          Выбрано досок: {selectedBoardIds.length}
+          {selectedSpaceCount > 0 && <span className="muted"> · пространств: {selectedSpaceCount}</span>}
+        </summary>
         {selectedBoardIds.length ? (
           <ul>
             {selectedBoardIds.map((boardId) => {
@@ -2814,7 +2837,7 @@ function KaitenBoardPicker({
             })}
           </ul>
         ) : <p className="muted">Доски ещё не выбраны.</p>}
-      </section>
+      </details>
     </div>
   );
 }

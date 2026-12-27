@@ -1,14 +1,20 @@
+# 0.1.33
+
+- Kaiten monitoring settings now include board search, a compact selected-board list, and a clear description of monitored changes.
+
 # 0.1.30
 
 - Removed the redundant account selector from the sidebar to keep navigation visible without scrolling.
+
+# 0.1.29
+
+- Planner tasks imported into Kaiten can now be removed from the local planner. The Kaiten card remains unchanged.
 
 # 0.1.28
 
 - Kaiten settings now show selected monitoring boards and let you remove them from the list.
 
 # 0.1.27
-
-- Moved the extension version and update controls to the bottom of the sidebar.
 
 # 0.1.26
 
