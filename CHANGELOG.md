@@ -1,3 +1,7 @@
+# 0.1.25
+
+- Added an update button at the bottom of the sidebar when a newer extension release is available.
+
 # 0.1.24
 
 - Скрыты короткие встречи Телемоста из списка чатов в интеграциях.

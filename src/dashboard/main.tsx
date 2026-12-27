@@ -968,8 +968,19 @@ function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <span className="green-dot" />{" "}
-          {a?.enabled ? "Мониторинг включён" : "Мониторинг выключен"}
+          {extension && updateRelease && (
+            <button
+              className="sidebar-update sidebar-bottom-update"
+              onClick={() => void chrome.tabs.create({ url: updateRelease.url })}
+              title={`Скачать версию ${updateRelease.version}`}
+            >
+              <Download size={13} /> Обновить до {updateRelease.version}
+            </button>
+          )}
+          <div className="sidebar-monitoring-status">
+            <span className="green-dot" />
+            {a?.enabled ? "Мониторинг включён" : "Мониторинг выключен"}
+          </div>
         </div>
       </aside>
       <main>
