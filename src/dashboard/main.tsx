@@ -301,7 +301,7 @@ function App() {
   useEffect(() => {
     if (!extension) return;
     const installAvailableUpdate = (details: { version: string }) => {
-      setUpdateMessage(`Браузер загружает версию ${details.version} и перезапустит расширение.`);
+      setUpdateMessage(`Приложение загружает версию ${details.version} и перезапустит его.`);
       window.setTimeout(() => chrome.runtime.reload(), 700);
     };
     chrome.runtime.onUpdateAvailable.addListener(installAvailableUpdate);
@@ -359,7 +359,7 @@ function App() {
     setUpdateMessage("");
     setUpdateRelease(undefined);
     try {
-      if (!extension) throw Error("Проверка доступна в установленном расширении");
+      if (!extension) throw Error("Эта функция доступна в установленном приложении");
       try {
         const update = await chrome.runtime.requestUpdateCheck();
         if (update.status === "update_available") {
@@ -435,8 +435,8 @@ function App() {
         Запомнить авторизацию
       </label>
       <p className="muted">
-        Телемост и Kaiten подключатся автоматически после перезапуска браузера.
-        Токены шифруются и сохраняются в текущем профиле браузера. Любой, кто
+        Телемост и Kaiten подключатся автоматически после перезапуска приложения.
+        Токены шифруются и сохраняются в текущем профиле пользователя. Любой, кто
         имеет доступ к этому профилю, сможет пользоваться подключёнными сервисами.
       </p>
     </>
@@ -880,7 +880,7 @@ function App() {
       <div className="setup-screen">
         <section className="panel form dialog">
           <h2>Подключение сервисов</h2>
-          <p>Подтвердите доступ в открытой вкладке расширения.</p>
+          <p>Подтвердите доступ в открывшемся окне приложения.</p>
           <button className="primary" onClick={() => run(openSetupTab)}>
             Открыть авторизацию
           </button>
@@ -2034,7 +2034,7 @@ function App() {
                     </label>
                   </section>
                   <section className="panel form">
-                    <h2>{desktop ? "Обновление приложения" : "Обновление расширения"}</h2>
+                    <h2>Обновление приложения</h2>
                     {desktop ? (
                       <>
                         <p className="muted">Установленная версия: {desktopUpdate.version || "…"}</p>
@@ -2073,7 +2073,7 @@ function App() {
                       </button>
                     )}
                     <p className="muted">
-                      После скачивания распакуйте архив и обновите расширение на странице расширений браузера.
+                      Установите загруженную версию приложения после завершения скачивания.
                     </p>
                     </>)}
                   </section>
@@ -2246,7 +2246,7 @@ function App() {
                     Сообщений: {messages.length} · Карточек: {cards.length}
                   </p>
                   <p>
-                    {desktop ? "Desktop-приложение" : extension ? "Manifest V3 · Расширение установлено" : "Предпросмотр"}
+                    {desktop ? "Desktop-приложение" : "Предпросмотр"}
                   </p>
                   <button
                     onClick={() =>
@@ -2564,7 +2564,7 @@ function YandexAuthorization({
       <h3>Войти через Яндекс</h3>
       <p className="muted">
         Откройте QR-код, подтвердите доступ на странице Яндекса и введите
-        полученный там код подтверждения в расширении.
+        полученный там код подтверждения в приложении.
       </p>
       <button
         className="primary"
