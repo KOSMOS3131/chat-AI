@@ -1,3 +1,7 @@
+# 0.1.27
+
+- Moved the extension version and update controls to the bottom of the sidebar.
+
 # 0.1.26
 
 - Kaiten board monitoring can now be selected by space, with boards grouped under their spaces.

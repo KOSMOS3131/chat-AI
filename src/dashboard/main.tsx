@@ -921,28 +921,6 @@ function App() {
             AI Chat Manager<small>Рабочее пространство</small>
           </div>
         </div>
-        {extension && (
-          <div className="sidebar-version">
-            <span>Версия {chrome.runtime.getManifest().version}</span>
-            {updateRelease ? (
-              <button
-                className="sidebar-update"
-                onClick={() => void chrome.tabs.create({ url: updateRelease.url })}
-                title={`Скачать версию ${updateRelease.version}`}
-              >
-                <Download size={13} /> Обновить
-              </button>
-            ) : (
-              <button
-                className="sidebar-version-check"
-                disabled={updateBusy}
-                onClick={() => void checkForUpdates()}
-              >
-                {updateBusy ? "Проверяем…" : "Проверить обновления"}
-              </button>
-            )}
-          </div>
-        )}
         <div className="account-select">
           <span className="account-avatar">{a?.name.slice(0, 1) || "+"}</span>
           <select
@@ -975,14 +953,29 @@ function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          {extension && updateRelease && (
-            <button
-              className="sidebar-update sidebar-bottom-update"
-              onClick={() => void chrome.tabs.create({ url: updateRelease.url })}
-              title={`Скачать версию ${updateRelease.version}`}
-            >
-              <Download size={13} /> Обновить до {updateRelease.version}
-            </button>
+          {extension && (
+            <>
+              {updateRelease && (
+                <button
+                  className="sidebar-update sidebar-bottom-update"
+                  onClick={() => void chrome.tabs.create({ url: updateRelease.url })}
+                  title={`Скачать версию ${updateRelease.version}`}
+                >
+                  <Download size={13} /> Обновить до {updateRelease.version}
+                </button>
+              )}
+              <button
+                className="sidebar-version-check"
+                disabled={updateBusy}
+                onClick={() => void checkForUpdates()}
+              >
+                {updateBusy ? "Проверяем…" : "Проверить обновления"}
+              </button>
+              <div className="sidebar-version">
+                Версия {chrome.runtime.getManifest().version}
+              </div>
+              {updateMessage && <div className="sidebar-update-message" role="status">{updateMessage}</div>}
+            </>
           )}
           <div className="sidebar-monitoring-status">
             <span className="green-dot" />

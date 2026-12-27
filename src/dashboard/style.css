@@ -136,24 +136,27 @@ a {
   margin-top: 3px;
 }
 .sidebar-version {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: -12px 6px 20px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+.sidebar-version-check {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: transparent;
   color: var(--muted);
   font-size: 11px;
 }
-.sidebar-version-check {
-  padding: 3px 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 500;
-}
 .sidebar-version-check:hover:not(:disabled) {
   color: var(--accent);
+  border-color: var(--accent);
+}
+.sidebar-update-message {
+  font-size: 10px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 .sidebar-update {
   display: inline-flex;
