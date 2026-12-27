@@ -391,10 +391,9 @@ function App() {
   const filtered = messages
     .filter(
       (m) =>
-        (page === "home" ||
-          (page === "messages"
+        ((page === "home" || page === "messages")
             ? !!a && !m.own && hasDirectMention(m.text, a.profile)
-            : m.category.includes(page as never) && !m.resolved)) &&
+            : m.category.includes(page as never) && !m.resolved) &&
         (!unreadOnly || page !== "messages" || m.unread) &&
         (!search ||
           [m.text, m.author, m.chatName]
@@ -956,8 +955,8 @@ function App() {
                     <section className="panel">
                       <div className="panel-head">
                         <div>
-                          <h2>Последние сообщения</h2>
-                          <p>Обращения и рабочие обсуждения</p>
+                          <h2>Последние @-упоминания</h2>
+                          <p>Сообщения с вашим @-логином</p>
                         </div>
                         <button
                           className="text-button"

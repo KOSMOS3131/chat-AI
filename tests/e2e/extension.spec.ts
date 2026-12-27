@@ -205,6 +205,11 @@ test("MV3 required authorization and demo workflow", async ({}, testInfo) => {
     await expect(
       page.getByRole("heading", { name: "Добрый день, Алексей" }),
     ).toBeVisible();
+    await expect(page.locator(".message-list .message")).toHaveCount(2);
+    await expect(page.getByText("@alex, проверь доступность VPN до конца дня, пожалуйста.")).toBeVisible();
+    await expect(page.getByText("@alex, нужно согласовать план релиза.")).toBeVisible();
+    await expect(page.getByText("Коллеги, обновили документацию проекта.")).toHaveCount(0);
+    await expect(page.getByText("Алексей, когда будет готов отчёт по миграции?")).toHaveCount(0);
     await page.screenshot({
       path: "test-results/dashboard.png",
       fullPage: true,
