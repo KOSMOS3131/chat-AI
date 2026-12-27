@@ -26,6 +26,11 @@ interface YMessage {
     message?: { id: number; author?: { id: string } };
   }[];
 }
+export function isShortMeetingChat(name: string) {
+  return /^\u0412\u0441\u0442\u0440\u0435\u0447\u0430 \u0432 \u0422\u0435\u043b\u0435\u043c\u043e\u0441\u0442\u0435/i.test(
+    name.trim(),
+  );
+}
 export async function chats(account: Account, token: string) {
   const items: Chat[] = [];
   let cursor = "";
@@ -39,7 +44,11 @@ export async function chats(account: Account, token: string) {
     );
     items.push(
       ...page.items
-        .filter((c) => c.type !== "private" && !/встреча/i.test(c.name || ""))
+        .filter(
+          (c) =>
+            c.type !== "private" &&
+            !isShortMeetingChat(c.name || ""),
+        )
         .map((c) => ({
           key: key(account.id, c.id),
           accountId: account.id,

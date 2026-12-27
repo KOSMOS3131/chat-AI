@@ -1,3 +1,7 @@
+# 0.1.24
+
+- Скрыты короткие встречи Телемоста из списка чатов в интеграциях.
+
 # 0.1.23
 
 - Added searchable Kaiten board selection in the planner.

@@ -196,7 +196,10 @@ function App() {
     ) || [];
   const chats =
     useLiveQuery(
-      () => db.chats.where("accountId").equals(id).toArray(),
+      async () =>
+        (await db.chats.where("accountId").equals(id).toArray()).filter(
+          (chat) => !yandex.isShortMeetingChat(chat.name),
+        ),
       [id],
     ) || [];
   const plannerTasks = useLiveQuery(

@@ -215,6 +215,12 @@ describe("official API fixture contracts", () => {
               is_unread: false,
             },
             {
+              id: "meeting-created",
+              name: "Встреча в Телемосте (чат создан 07.12 в 11:44)",
+              type: "group",
+              is_unread: false,
+            },
+            {
               id: "private",
               name: "Личный чат",
               type: "private",
