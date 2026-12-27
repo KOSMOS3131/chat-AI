@@ -10,10 +10,6 @@ on:
         description: Existing release tag
         required: true
         type: string
-      macos_only:
-        description: Resume macOS builds for a draft with Windows assets
-        default: false
-        type: boolean
 
 permissions:
   contents: write
@@ -25,8 +21,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     outputs:
-      release_id: ${{ steps.draft.outputs.id || steps.resume.outputs.id }}
-      targets: ${{ steps.targets.outputs.matrix }}
+      release_id: ${{ steps.draft.outputs.id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,17 +38,9 @@ jobs:
         run: echo "name=$RELEASE_TAG ($(git rev-parse --short=7 HEAD))" >> "$GITHUB_OUTPUT"
       - run: npm run build
       - run: npm test
-      - name: Select build targets
-        id: targets
-        env:
-          MACOS_ONLY: ${{ inputs.macos_only || false }}
-        run: |
-          node -e 'const fs=require("fs"); const targets=[{os:"macos-15-intel",target:"aarch64-apple-darwin"},{os:"macos-15-intel",target:"x86_64-apple-darwin"}]; if(process.env.MACOS_ONLY!=="true") targets.unshift({os:"windows-latest",target:"x86_64-pc-windows-msvc"}); fs.appendFileSync(process.env.GITHUB_OUTPUT,"matrix="+JSON.stringify(targets)+"\n")'
       - name: Package extension
-        if: ${{ !inputs.macos_only }}
         run: cd dist && zip -r "../AIChatManager-${RELEASE_TAG}.zip" .
       - name: Create draft release
-        if: ${{ !inputs.macos_only }}
         id: draft
         uses: softprops/action-gh-release@v2
         with:
@@ -62,24 +49,10 @@ jobs:
           draft: true
           generate_release_notes: true
           files: AIChatManager-${{ env.RELEASE_TAG }}.zip
-      - name: Resume existing draft release
-        if: ${{ inputs.macos_only }}
-        id: resume
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          release="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp | jq -c --arg tag "$RELEASE_TAG" 'flatten | map(select(.tag_name == $tag and .draft)) | first')"
-          test "$release" != "null"
-          echo "$release" | jq -e '(.assets | any(.name == "latest.json")) and (.assets | any(.name | endswith("-setup.exe"))) and (.assets | any(.name | endswith("-setup.exe.sig")))' > /dev/null
-          echo "id=$(echo "$release" | jq -r '.id')" >> "$GITHUB_OUTPUT"
 
   desktop:
     needs: release
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.release.outputs.targets) }}
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,33 +63,13 @@ jobs:
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: x86_64-pc-windows-msvc
       - run: npm ci
       - name: Configure updater signing
         env:
           UPDATER_PUBLIC_KEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY }}
           UPDATER_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: node -e "const fs=require('fs'); const p='src-tauri/tauri.conf.json'; const c=JSON.parse(fs.readFileSync(p,'utf8')); if(!process.env.UPDATER_PUBLIC_KEY || !process.env.UPDATER_PRIVATE_KEY) throw Error('Configure updater signing keys in GitHub Settings'); c.plugins.updater.pubkey=process.env.UPDATER_PUBLIC_KEY.trim(); c.bundle.createUpdaterArtifacts=true; fs.writeFileSync(p,JSON.stringify(c,null,2))"
-      - name: Configure macOS code signing
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          if [[ -z "$APPLE_CERTIFICATE" && -z "$APPLE_SIGNING_IDENTITY" ]]; then
-            echo 'APPLE_SIGNING_IDENTITY=-' >> "$GITHUB_ENV"
-          fi
-          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
-            if [[ -n "${!name}" ]]; then
-              delimiter="$(openssl rand -hex 16)"
-              printf '%s<<%s\n%s\n%s\n' "$name" "$delimiter" "${!name}" "$delimiter" >> "$GITHUB_ENV"
-            fi
-          done
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -126,7 +79,7 @@ jobs:
           releaseId: ${{ needs.release.outputs.release_id }}
           tagName: ${{ env.RELEASE_TAG }}
           releaseDraft: true
-          args: --target ${{ matrix.target }}
+          args: --target x86_64-pc-windows-msvc
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
           retryAttempts: 2
@@ -140,9 +93,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.RELEASE_TAG }}
-      - name: Validate all updater platforms
+      - name: Validate Windows updater
         run: |
           gh release download "$RELEASE_TAG" --pattern latest.json
-          node -e "const p=require('./latest.json'); if ('v'+p.version!==process.env.RELEASE_TAG) throw Error('Version mismatch'); for(const platform of ['windows-x86_64','darwin-aarch64','darwin-x86_64']) if(!p.platforms?.[platform]?.url || !p.platforms[platform].signature) throw Error('Missing signed asset: '+platform)"
+          node -e "const p=require('./latest.json'); if ('v'+p.version!==process.env.RELEASE_TAG) throw Error('Version mismatch'); const platform=p.platforms?.['windows-x86_64']; if(!platform?.url || !platform.signature) throw Error('Missing signed Windows asset')"
       - name: Publish complete release
         run: gh release edit "$RELEASE_TAG" --title "$RELEASE_TAG ($(git rev-parse --short=7 HEAD))" --draft=false

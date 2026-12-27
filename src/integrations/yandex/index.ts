@@ -38,14 +38,16 @@ export async function chats(account: Account, token: string) {
       "OAuth",
     );
     items.push(
-      ...page.items.map((c) => ({
-        key: key(account.id, c.id),
-        accountId: account.id,
-        id: c.id,
-        name: c.name || c.id,
-        type: c.type,
-        unread: c.is_unread,
-      })),
+      ...page.items
+        .filter((c) => c.type !== "private" && !/встреча/i.test(c.name || ""))
+        .map((c) => ({
+          key: key(account.id, c.id),
+          accountId: account.id,
+          id: c.id,
+          name: c.name || c.id,
+          type: c.type,
+          unread: c.is_unread,
+        })),
     );
     cursor = page.iteration_key || "";
   } while (cursor);

@@ -1,17 +1,15 @@
 # AI Chat Manager
 
-Локальный помощник для мониторинга рабочих сообщений в Яндекс Телемосте и задач в Kaiten. Доступен как desktop-приложение для Windows и macOS и расширение для Chrome и Edge.
+Локальный помощник для мониторинга рабочих сообщений в Яндекс Телемосте и задач в Kaiten. Доступен как desktop-приложение для Windows и расширение для Chrome и Edge.
 
 ## Скачать последнюю версию
 
 Последний опубликованный релиз доступен на [GitHub Releases](https://github.com/KOSMOS3131/chat-AI/releases/latest).
 
-| Платформа | Установщик версии 0.1.19 |
+| Платформа | Установщик версии 0.1.20 |
 |---|---|
-| Windows 64-bit | [AI Chat Manager (.exe)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.19/AI.Chat.Manager_0.1.19_x64-setup.exe) |
-| macOS Apple Silicon (M-серия) | [AI Chat Manager (.dmg)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.19/AI.Chat.Manager_0.1.19_aarch64.dmg) |
-| macOS Intel | [AI Chat Manager (.dmg)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.19/AI.Chat.Manager_0.1.19_x64.dmg) |
-| Chrome / Edge | [Расширение (.zip)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.19/AIChatManager-v0.1.19.zip) |
+| Windows 64-bit | [AI Chat Manager (.exe)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.20/AI.Chat.Manager_0.1.20_x64-setup.exe) |
+| Chrome / Edge | [Расширение (.zip)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.20/AIChatManager-v0.1.20.zip) |
 
 [Все релизы и история версий](https://github.com/KOSMOS3131/chat-AI/releases)
 
@@ -59,7 +57,7 @@
 
 **Windows.** Скачайте и запустите EXE-установщик.
 
-**macOS.** Скачайте DMG для своего процессора, откройте образ и перенесите AI Chat Manager в «Программы». При использовании подписи ad-hoc без нотарификации Apple может потребоваться разрешение в разделе «Конфиденциальность и безопасность» системных настроек.
+
 
 При запуске и затем каждый час приложение проверяет обновления. Подписанная новая версия загружается в фоне и устанавливается при закрытии окна. В настройках можно проверить обновления вручную, посмотреть изменения и установить загруженную версию с перезапуском.
 
@@ -128,13 +126,13 @@ npm run desktop:dev
 npm run desktop:build
 ```
 
-Для нативной сборки требуются Rust и системные инструменты разработки. Инструкции для Windows и macOS приведены в [docs/DESKTOP.md](docs/DESKTOP.md).
+Для нативной сборки Windows требуются Rust и системные инструменты разработки. Инструкции приведены в [docs/DESKTOP.md](docs/DESKTOP.md).
 
 Для релиза v0.1.14 успешно выполнены обе веб-сборки, 13 модульных тестов и браузерный E2E-тест в Edge. GitHub Actions собрал три нативных установщика и подписанные пакеты обновления; публичные ссылки на них проверены. Установка на физических Windows и Mac и живые интеграции ещё требуют отдельной проверки.
 
 ## Документация
 
-- [Desktop-приложение для Windows и macOS](docs/DESKTOP.md) — сборка, подписанные релизы и автоматическое обновление.
+- [Desktop-приложение для Windows](docs/DESKTOP.md) — сборка, подписанные релизы и автоматическое обновление.
 - ARCHITECTURE.md — архитектура
 - SECURITY.md — обработка данных и токенов
 - docs/API.md — изученные официальные контракты

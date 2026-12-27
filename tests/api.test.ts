@@ -169,8 +169,16 @@ describe("official API fixture contracts", () => {
         .filter((card) => kaiten.isMyTask(account, card))
         .map((card) => card.id),
     ).toEqual([11, 12, 15]);
-    expect(cards.filter((card) => kaiten.isMyTask(account, card, "responsible")).map((card) => card.id)).toEqual([11, 15]);
-    expect(cards.filter((card) => kaiten.isMyTask(account, card, "participant")).map((card) => card.id)).toEqual([12]);
+    expect(
+      cards
+        .filter((card) => kaiten.isMyTask(account, card, "responsible"))
+        .map((card) => card.id),
+    ).toEqual([11, 15]);
+    expect(
+      cards
+        .filter((card) => kaiten.isMyTask(account, card, "participant"))
+        .map((card) => card.id),
+    ).toEqual([12]);
     expect(kaiten.cardUrl(account, cards[0])).toBe(
       "https://test.kaiten.ru/space/9/boards/card/11",
     );
@@ -200,6 +208,18 @@ describe("official API fixture contracts", () => {
         response({
           items: [
             { id: "0/0/chat", name: "Team", type: "group", is_unread: true },
+            {
+              id: "meeting",
+              name: "Встреча в Телемосте",
+              type: "group",
+              is_unread: false,
+            },
+            {
+              id: "private",
+              name: "Личный чат",
+              type: "private",
+              is_unread: false,
+            },
           ],
           iteration_key: "cursor+",
         }),
@@ -224,6 +244,7 @@ describe("official API fixture contracts", () => {
     vi.stubGlobal("fetch", mock);
     const chats = await yandex.chats(account, "test");
     expect(chats).toHaveLength(1);
+    expect(chats.map((chat) => chat.name)).toEqual(["Team"]);
     expect(mock.mock.calls[1][0]).toContain("iteration_key=cursor%2B");
     const page = await yandex.history(
       account,

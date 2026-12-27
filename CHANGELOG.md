@@ -1,3 +1,7 @@
+# 0.1.20
+
+- Excluded private and meeting chats from monitoring selection; release builds now target Windows only.
+
 # 0.1.19
 
 - Added a version and update check under the sidebar logo, with a highlighted download button when a newer extension release is available.
