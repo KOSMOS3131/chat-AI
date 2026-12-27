@@ -1,3 +1,7 @@
+# 0.1.30
+
+- Removed the redundant account selector from the sidebar to keep navigation visible without scrolling.
+
 # 0.1.28
 
 - Kaiten settings now show selected monitoring boards and let you remove them from the list.

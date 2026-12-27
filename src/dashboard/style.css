@@ -183,16 +183,6 @@ a {
   place-items: center;
   flex-shrink: 0;
 }
-.account-select {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 8px;
-  margin-bottom: 20px;
-}
-.account-avatar,
 .avatar {
   display: grid;
   place-items: center;
@@ -204,13 +194,6 @@ a {
   height: 34px;
   flex-shrink: 0;
   font-size: 12px;
-}
-.account-select select {
-  border: 0;
-  padding: 0;
-  flex: 1;
-  font-size: 12px;
-  appearance: none;
 }
 .nav-caption {
   font-size: 10px;

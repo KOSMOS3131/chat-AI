@@ -8,7 +8,6 @@ import {
   Bell,
   CalendarDays,
   CheckCircle2,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -922,21 +921,6 @@ function App() {
           <div>
             AI Chat Manager<small>Рабочее пространство</small>
           </div>
-        </div>
-        <div className="account-select">
-          <span className="account-avatar">{a?.name.slice(0, 1) || "+"}</span>
-          <select
-            aria-label="Аккаунт"
-            value={id}
-            onChange={(e) => switchAccount(e.target.value)}
-          >
-            {availableAccounts.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
-              </option>
-            ))}
-          </select>
-          <ChevronDown size={14} />
         </div>
         <div className="nav-caption">МОНИТОРИНГ</div>
         <nav>
