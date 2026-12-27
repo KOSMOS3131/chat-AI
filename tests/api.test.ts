@@ -328,6 +328,42 @@ describe("official API fixture contracts", () => {
     expect(mock).toHaveBeenCalledTimes(2);
     await removeAccount(a.id);
   });
+  it("creates a planner task on the selected Kaiten board and column", async () => {
+    const a = newAccount("fixture");
+    a.kaiten = "https://test.kaiten.ru";
+    const task = {
+      key: a.id + ":planner-1",
+      accountId: a.id,
+      id: "planner-1",
+      title: "Сверить отчёт",
+      description: "Проверить итоговые цифры",
+      due: "2026-12-30",
+      boardId: 9,
+      columnId: 17,
+      state: "draft" as const,
+      updatedAt: Date.now(),
+    };
+    await db.boards.put({ key: a.id + ":9", accountId: a.id, id: 9, name: "Команда", spaceId: 5, columns: [] });
+    const mock = vi.fn().mockResolvedValue(response({
+      id: 43,
+      title: task.title,
+      board_id: 9,
+      column_id: 17,
+      due_date: "2026-12-30T00:00:00.000Z",
+      state: 1,
+    }));
+    vi.stubGlobal("fetch", mock);
+    const card = await kaiten.createPlannerCard(a, "token", task);
+    expect(card).toMatchObject({ id: 43, boardId: 9, columnId: 17, spaceId: 5 });
+    expect(JSON.parse(mock.mock.calls[0][1].body)).toMatchObject({
+      title: task.title,
+      description: task.description,
+      board_id: 9,
+      column_id: 17,
+      external_id: "ai-chat-manager:planner-1",
+    });
+    await db.boards.delete(a.id + ":9");
+  });
   it("encrypts tokens and unlocks only with the correct password", async () => {
     const area = () => {
       const data: Record<string, unknown> = {};

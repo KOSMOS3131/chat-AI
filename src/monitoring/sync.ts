@@ -322,5 +322,26 @@ async function runSync(a: Account, force: boolean) {
   await badge();
 }
 export async function tick() {
-  for (const a of await db.accounts.toArray()) if (a.enabled) await sync(a);
+  for (const a of await db.accounts.toArray()) {
+    await plannerReminders(a);
+    if (a.enabled) await sync(a);
+  }
+}
+async function plannerReminders(a: Account) {
+  const due = await db.plannerTasks
+    .where("accountId")
+    .equals(a.id)
+    .filter((task) => !!task.remindAt && !task.remindedAt && task.remindAt <= Date.now())
+    .toArray();
+  for (const task of due) {
+    const notificationId = "planner-reminder:" + task.id + ":" + task.remindAt;
+    if (!(await db.notifications.get(key(a.id, notificationId)))) {
+      try {
+        await notify(a, notificationId, "Напоминание: " + task.title);
+      } catch {
+        continue;
+      }
+    }
+    await db.plannerTasks.update(task.key, { remindedAt: Date.now() });
+  }
 }

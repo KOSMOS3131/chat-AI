@@ -110,6 +110,22 @@ export interface Card {
   participantIds?: number[];
   spaceId?: number;
 }
+export interface PlannerTask {
+  key: string;
+  accountId: string;
+  id: string;
+  title: string;
+  description: string;
+  due: string;
+  remindAt?: number;
+  remindedAt?: number;
+  boardId: number;
+  columnId: number;
+  createdCardId?: number;
+  state: "draft" | "creating" | "created" | "error";
+  error?: string;
+  updatedAt: number;
+}
 export interface Notice {
   key: string;
   accountId: string;

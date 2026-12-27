@@ -5,6 +5,7 @@ import type {
   Chat,
   Board,
   Card,
+  PlannerTask,
   Notice,
   Cursor,
 } from "../types";
@@ -35,6 +36,7 @@ class Database extends Dexie {
     { key: string; accountId: string; count: number; estimatedCost?: number },
     string
   >;
+  plannerTasks!: Table<PlannerTask, string>;
   constructor() {
     super("ai-chat-manager");
     this.version(1).stores({
@@ -54,6 +56,7 @@ class Database extends Dexie {
       cards: "key,accountId,[accountId+boardId]",
     });
     this.version(3).stores({ rememberedAuth: "accountId" });
+    this.version(4).stores({ plannerTasks: "key,accountId,[accountId+updatedAt]" });
   }
 }
 export const db = new Database();

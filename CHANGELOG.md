@@ -1,3 +1,8 @@
+# 0.1.22
+
+- Добавлен планировщик задач с редактированием и удалением черновиков, календарём дедлайнов и одноразовыми напоминаниями.
+- Напоминания сохраняются локально и проверяются фоновым циклом расширения и desktop-приложения.
+
 # 0.1.21
 
 - Added automatic GitHub release checks in the extension popup and a direct update button when a newer extension ZIP is available.

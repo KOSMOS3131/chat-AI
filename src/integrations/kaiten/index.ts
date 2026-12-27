@@ -1,7 +1,7 @@
 import { request } from "../http";
 import { db, key } from "../../database";
 import { endpoint } from "../../security";
-import type { Account, Board, Card, Message } from "../../types";
+import type { Account, Board, Card, Message, PlannerTask } from "../../types";
 interface RawCard {
   id: number;
   title: string;
@@ -156,6 +156,22 @@ export async function createCard(
     await db.cards.put(card);
   });
   return card;
+}
+export async function createPlannerCard(a: Account, t: string, task: PlannerTask) {
+  const raw = await request<RawCard>(base(a) + "/cards", t, "Bearer", {
+    method: "POST",
+    body: JSON.stringify({
+      title: task.title.trim(),
+      description: task.description.trim() || undefined,
+      board_id: task.boardId,
+      column_id: task.columnId,
+      position: 2,
+      external_id: "ai-chat-manager:" + task.id,
+      ...(task.due ? { due_date: new Date(task.due).toISOString() } : {}),
+    }),
+  });
+  const board = await db.boards.get(key(a.id, task.boardId));
+  return normalize(a, raw, board?.spaceId);
 }
 export async function updateCard(
   a: Account,
