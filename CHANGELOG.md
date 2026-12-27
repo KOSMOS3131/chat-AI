@@ -1,3 +1,8 @@
+# 0.1.23
+
+- Added searchable Kaiten board selection in the planner.
+- Planner tasks can now be saved locally and imported into Kaiten separately.
+
 # 0.1.22
 
 - Добавлен планировщик задач с редактированием и удалением черновиков, календарём дедлайнов и одноразовыми напоминаниями.
