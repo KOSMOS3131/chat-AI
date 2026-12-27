@@ -210,6 +210,7 @@ function App() {
   const [plannerEditingKey, setPlannerEditingKey] = useState("");
   const [plannerBoardId, setPlannerBoardId] = useState(0);
   const [plannerColumnId, setPlannerColumnId] = useState(0);
+  const [plannerBoardSearch, setPlannerBoardSearch] = useState("");
   const [plannerMonth, setPlannerMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [plannerSelectedDay, setPlannerSelectedDay] = useState(() => localDayKey(new Date()));
   const plannerMonthOffset = (plannerMonth.getDay() + 6) % 7;
@@ -515,7 +516,7 @@ function App() {
   }
   async function savePlannerTask(event: React.FormEvent) {
     event.preventDefault();
-    if (!a || !plannerTitle.trim() || !plannerBoardId || !plannerColumnId) return;
+    if (!a || !plannerTitle.trim()) return;
     const existing = plannerEditingKey ? plannerTasks.find((item) => item.key === plannerEditingKey) : undefined;
     const reminderAt = plannerReminder ? new Date(plannerReminder).getTime() : undefined;
     const task: PlannerTask = {
@@ -541,6 +542,7 @@ function App() {
     setPlannerDue("");
     setPlannerReminder("");
     setPlannerEditingKey("");
+    setPlannerBoardSearch("");
   }
   function editPlannerTask(task: PlannerTask) {
     setPlannerEditingKey(task.key);
@@ -550,6 +552,7 @@ function App() {
     setPlannerReminder(task.remindAt ? localDateTimeValue(task.remindAt) : "");
     setPlannerBoardId(task.boardId);
     setPlannerColumnId(task.columnId);
+    setPlannerBoardSearch(boards.find((board) => board.id === task.boardId)?.name || "");
   }
   async function deletePlannerTask(task: PlannerTask) {
     const message = task.state === "creating"
@@ -559,6 +562,7 @@ function App() {
     if (plannerEditingKey === task.key) setPlannerEditingKey("");
   }
   async function createPlannerTask(task: PlannerTask) {
+    if (!task.boardId || !task.columnId) throw Error("Выберите доску и колонку перед импортом");
     if (!a || a.demo || !a.kaiten) throw Error("Подключите Kaiten, чтобы создавать карточки");
     const token = await secret(a.id, "kaiten");
     if (!token) throw Error("Требуется авторизация Kaiten");
@@ -1312,17 +1316,19 @@ function App() {
                     <label>Название<input required maxLength={1024} value={plannerTitle} onChange={(event) => setPlannerTitle(event.target.value)} placeholder="Например, подготовить еженедельный отчёт" /></label>
                     <label>Описание<textarea rows={4} maxLength={32768} value={plannerDescription} onChange={(event) => setPlannerDescription(event.target.value)} placeholder="Контекст и ожидаемый результат" /></label>
                     <div className="planner-fields">
-                      <label>Доска Kaiten<select required value={plannerBoardId || ""} onChange={(event) => {
-                        const next = Number(event.target.value);
-                        setPlannerBoardId(next);
-                        setPlannerColumnId(boards.find((board) => board.id === next)?.columns[0]?.id || 0);
-                      }}><option value="" disabled>Выберите доску</option>{boards.map((board) => <option key={board.id} value={board.id}>{board.name}</option>)}</select></label>
-                      <label>Колонка<select required value={plannerColumnId || ""} onChange={(event) => setPlannerColumnId(Number(event.target.value))}><option value="" disabled>Выберите колонку</option>{boards.find((board) => board.id === plannerBoardId)?.columns.map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}</select></label>
+                      <label>Доска для импорта<input value={plannerBoardSearch} onChange={(event) => {
+                        const value = event.target.value;
+                        setPlannerBoardSearch(value);
+                        const match = boards.find((board) => board.name.toLocaleLowerCase() === value.trim().toLocaleLowerCase());
+                        setPlannerBoardId(match?.id || 0);
+                        setPlannerColumnId(match?.columns[0]?.id || 0);
+                      }} list="planner-boards" placeholder="Найти доску (необязательно)" /><datalist id="planner-boards">{plannerBoardSearch.trim() ? boards.filter((board) => board.name.toLocaleLowerCase().includes(plannerBoardSearch.trim().toLocaleLowerCase())).map((board) => <option key={board.id} value={board.name} />) : null}</datalist></label>
+                      <label>Колонка<select value={plannerColumnId || ""} onChange={(event) => setPlannerColumnId(Number(event.target.value))}><option value="">Выберите колонку</option>{boards.find((board) => board.id === plannerBoardId)?.columns.map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}</select></label>
                       <label>Срок в Kaiten<input type="date" value={plannerDue} onChange={(event) => setPlannerDue(event.target.value)} /></label>
                       <label>Напомнить<input type="datetime-local" value={plannerReminder} onChange={(event) => setPlannerReminder(event.target.value)} /></label>
                     </div>
                     <div className="planner-form-actions">
-                      <button className="primary" type="submit" disabled={busy || !a.kaiten || !boards.length || !plannerTitle.trim() || !plannerBoardId || !plannerColumnId}><Plus size={16} /> {plannerEditingKey ? "Сохранить изменения" : "Сохранить в планировщик"}</button>
+                      <button className="primary" type="submit" disabled={busy || !plannerTitle.trim()}><Plus size={16} /> {plannerEditingKey ? "Сохранить изменения" : "Сохранить локально"}</button>
                       {plannerEditingKey && <button type="button" onClick={() => { setPlannerEditingKey(""); setPlannerTitle(""); setPlannerDescription(""); setPlannerDue(""); setPlannerReminder(""); }}>Отмена</button>}
                     </div>
                   </form>
@@ -1347,7 +1353,7 @@ function App() {
                     </div>
                   </section>
                   <section className="panel">
-                    <div className="panel-head"><div><h2>Задачи на {new Date(plannerSelectedDay + "T12:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}</h2><p>Черновики хранятся локально. Кнопка создаёт карточку в выбранной доске Kaiten.</p></div></div>
+                    <div className="panel-head"><div><h2>Задачи на {new Date(plannerSelectedDay + "T12:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}</h2><p>Задачи сохраняются локально. Импорт в Kaiten выполняется отдельно, после выбора доски и колонки.</p></div></div>
                     {!plannerTasks.some((task) => task.due === plannerSelectedDay) && <div className="empty">На эту дату задач нет</div>}
                     {plannerTasks.filter((task) => task.due === plannerSelectedDay).map((task) => {
                       const card = task.createdCardId ? cards.find((item) => item.id === task.createdCardId) : undefined;
@@ -1355,7 +1361,7 @@ function App() {
                       return <div className="task planner-task" key={task.key}>
                         <span className={"task-dot " + (task.state === "error" || task.state === "creating" ? "red" : "")} />
                         <div><strong>{task.title}</strong><small>{boardName}{task.remindAt ? " · напоминание " + fmt(task.remindAt) + (task.remindedAt ? " · отправлено" : "") : ""}{task.state === "created" ? " · создана в Kaiten" : task.state === "creating" ? " · результат запроса не подтверждён" : task.state === "error" ? " · ошибка: " + task.error : " · черновик"}</small>{card && taskLink(card)}</div>
-                        {task.state === "draft" && <button className="primary" disabled={busy || a.demo || !a.kaiten || !boards.some((board) => board.id === task.boardId)} onClick={() => void run(() => createPlannerTask(task))}><Plus size={14} /> Создать в Kaiten</button>}
+                        {task.state === "draft" && <button className="primary" disabled={busy || a.demo || !a.kaiten || !task.boardId || !task.columnId || !boards.some((board) => board.id === task.boardId)} onClick={() => void run(() => createPlannerTask(task))}><Plus size={14} /> Импортировать в Kaiten</button>}
                         {task.state === "draft" && <button disabled={busy} onClick={() => editPlannerTask(task)}>Изменить</button>}
                         {task.state !== "created" && <button disabled={busy} onClick={() => void deletePlannerTask(task)}>Удалить</button>}
                       </div>;
@@ -1363,7 +1369,7 @@ function App() {
                     <div className="planner-unscheduled">
                       <h3>Без срока</h3>
                       {!plannerTasks.some((task) => !task.due) && <p className="muted">Нет задач без срока</p>}
-                      {plannerTasks.filter((task) => !task.due).map((task) => <div className="task planner-task" key={task.key}><div><strong>{task.title}</strong><small>{boards.find((board) => board.id === task.boardId)?.name || "Доска недоступна"}{task.remindAt ? " · напоминание " + fmt(task.remindAt) : ""}</small></div>{task.state === "draft" && <><button onClick={() => editPlannerTask(task)}>Изменить</button><button onClick={() => void run(() => createPlannerTask(task))}>Создать в Kaiten</button></>}{task.state !== "created" && <button onClick={() => void deletePlannerTask(task)}>Удалить</button>}</div>)}
+                      {plannerTasks.filter((task) => !task.due).map((task) => <div className="task planner-task" key={task.key}><div><strong>{task.title}</strong><small>{boards.find((board) => board.id === task.boardId)?.name || "Доска не выбрана"}{task.remindAt ? " · напоминание " + fmt(task.remindAt) : ""}</small></div>{task.state === "draft" && <><button onClick={() => editPlannerTask(task)}>Изменить</button><button className="primary" disabled={busy || a.demo || !a.kaiten || !task.boardId || !task.columnId || !boards.some((board) => board.id === task.boardId)} onClick={() => void run(() => createPlannerTask(task))}>Импортировать в Kaiten</button></>}{task.state !== "created" && <button onClick={() => void deletePlannerTask(task)}>Удалить</button>}</div>)}
                     </div>
                   </section>
                 </section>
