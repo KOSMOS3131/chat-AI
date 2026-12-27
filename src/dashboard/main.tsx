@@ -373,7 +373,7 @@ function App() {
       url && (
         <a className="task-link" href={url} target="_blank" rel="noopener noreferrer" onClick={desktop ? (event) => {
           event.preventDefault();
-          void openExternal(url);
+          void openExternal(url).catch(() => setStatus("Не удалось открыть карточку Kaiten в браузере"));
         } : undefined}>
           Открыть в Kaiten <ExternalLink size={12} />
         </a>

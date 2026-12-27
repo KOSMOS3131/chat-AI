@@ -1,7 +1,7 @@
 import { relaunch, exit } from "@tauri-apps/plugin-process";
 import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { desktop } from "./index";
 import { pauseMonitoring, resumeMonitoring } from "../monitoring/sync";
@@ -37,7 +37,7 @@ export function useDesktopUpdates(busy: boolean) {
       setMessage(
         "Версия " +
           update.version +
-          " загружена. Обновление установится при закрытии приложения.",
+          " загружена. Обновление установится при выходе через трей.",
       );
     } catch {
       if (update) await update.close().catch(() => undefined);
@@ -80,12 +80,14 @@ export function useDesktopUpdates(busy: boolean) {
     void getVersion().then(setVersion);
     void checkUpdates();
     const timer = window.setInterval(() => void checkUpdates(), 3600000);
-    const listener = getCurrentWindow().onCloseRequested((event) => {
-      if (!staged.current) return;
-      event.preventDefault();
-      if (busyRef.current) {
+    const listener = listen("tray-quit", () => {
+      if (!staged.current) {
+        void exit(0);
+        return;
+      }
+      if (busyRef.current || running.current) {
         setMessage(
-          "Дождитесь завершения операции перед установкой обновления.",
+          "Дождитесь завершения операции перед выходом.",
         );
         return;
       }

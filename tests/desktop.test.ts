@@ -7,7 +7,9 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: vi.fn() }));
 
 import { fetch as nativeFetch } from "@tauri-apps/plugin-http";
 import { confirm } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
+  openExternal,
   platformFetch,
   platformStorage,
   requestOrigins,
@@ -28,6 +30,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Desktop runtime", () => {
+  it("opens Kaiten card links through the system browser", async () => {
+    const url = "https://company.kaiten.ru/space/12/boards/card/34";
+    await openExternal(url);
+    expect(openUrl).toHaveBeenCalledWith(url);
+  });
   it("keeps session secrets in memory and persists encrypted vault entries", async () => {
     await platformStorage.session.set({ "secret:test": "fixture" });
     expect(await platformStorage.session.get("secret:test")).toEqual({
