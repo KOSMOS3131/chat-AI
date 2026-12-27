@@ -124,6 +124,7 @@ export interface PlannerTask {
   boardId: number;
   columnId: number;
   createdCardId?: number;
+  completedAt?: number;
   state: "draft" | "creating" | "created" | "error";
   error?: string;
   updatedAt: number;

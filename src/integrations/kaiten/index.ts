@@ -59,6 +59,22 @@ export async function currentUser(a: Account, t: string) {
     t,
   );
 }
+export interface KaitenUser {
+  id: number;
+  full_name: string;
+  username: string;
+}
+export async function users(a: Account, t: string) {
+  const result: KaitenUser[] = [];
+  for (let offset = 0; ; offset += 100) {
+    const page = await request<KaitenUser[]>(
+      base(a) + "/users?limit=100&offset=" + offset,
+      t,
+    );
+    result.push(...page);
+    if (page.length < 100) return result;
+  }
+}
 export async function boards(a: Account, t: string) {
   const result: Board[] = [];
   const spaces: { id: number; title: string }[] = [];

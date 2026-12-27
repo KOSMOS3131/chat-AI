@@ -231,10 +231,43 @@ async function runSync(a: Account, force: boolean) {
       "Телемост",
       async () => {
         const authorization = await yandexAuthorization(a.id);
-        if (!authorization || (authorization.expires && authorization.expires <= Date.now()))
+        if (
+          !authorization ||
+          (authorization.expires && authorization.expires <= Date.now())
+        )
           throw new ApiError(401);
         const t = authorization.token;
         const chats = await yandex.chats(a, t);
+        const privateChats = await db.chats
+          .where("accountId")
+          .equals(a.id)
+          .filter((chat) => chat.type === "private")
+          .toArray();
+        const privateIds = new Set(privateChats.map((chat) => chat.id));
+        if (privateIds.size) {
+          await db.transaction("rw", db.chats, db.messages, db.cursors, async () => {
+            await db.chats.bulkDelete(privateChats.map((chat) => chat.key));
+            await db.messages
+              .where("accountId")
+              .equals(a.id)
+              .filter((message) => privateIds.has(message.chatId))
+              .delete();
+            await db.cursors
+              .where("accountId")
+              .equals(a.id)
+              .filter((cursor) =>
+                [...privateIds].some(
+                  (chatId) =>
+                    cursor.service === "chat:" + chatId ||
+                    cursor.service.startsWith("chat:" + chatId + ":"),
+                ),
+              )
+              .delete();
+          });
+          await db.accounts.update(a.id, {
+            chatIds: a.chatIds.filter((chatId) => !privateIds.has(chatId)),
+          });
+        }
         await db.chats.bulkPut(chats);
         for (const c of chats.filter((c) => a.chatIds.includes(c.id))) {
           await syncChat(a, c, t);
@@ -250,9 +283,16 @@ async function runSync(a: Account, force: boolean) {
       async () => {
         const t = await secret(a.id, "kaiten");
         if (!t) throw new ApiError(401);
+        let notificationAccount = a;
         if (!a.profile.kaitenId.trim()) {
           const user = await kaiten.currentUser(a, t);
-          await db.accounts.update(a.id, { "profile.kaitenId": String(user.id) });
+          notificationAccount = {
+            ...a,
+            profile: { ...a.profile, kaitenId: String(user.id) },
+          };
+          await db.accounts.update(a.id, {
+            "profile.kaitenId": String(user.id),
+          });
         }
         const boards = await kaiten.boards(a, t);
         await db.boards.bulkPut(boards);
@@ -273,6 +313,9 @@ async function runSync(a: Account, force: boolean) {
             await db.cards.bulkPut(cards);
           });
           for (const c of cards) {
+            // Board monitoring can include shared cards unrelated to this user.
+            // Only create task notifications for cards they own or participate in.
+            if (!kaiten.isMyTask(notificationAccount, c)) continue;
             if (!c.done && c.due && Date.parse(c.due) < Date.now())
               await notify(
                 a,
@@ -333,7 +376,13 @@ async function plannerReminders(a: Account) {
   const due = await db.plannerTasks
     .where("accountId")
     .equals(a.id)
-    .filter((task) => !!task.remindAt && !task.remindedAt && task.remindAt <= Date.now())
+    .filter(
+      (task) =>
+        !!task.remindAt &&
+        !task.remindedAt &&
+        !task.completedAt &&
+        task.remindAt <= Date.now(),
+    )
     .toArray();
   for (const task of due) {
     const notificationId = "planner-reminder:" + task.id + ":" + task.remindAt;

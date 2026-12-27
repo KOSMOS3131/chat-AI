@@ -25,24 +25,50 @@ export function report(
       kind !== "overdue" ||
       (!c.done && c.due && Date.parse(c.due) < Date.now()),
   );
+  const includedMessages = selectedMessages.filter(
+    () => !["kaiten", "overdue"].includes(kind),
+  );
+  const includedCards = selectedCards.filter(
+    () => !category && kind !== "messages",
+  );
+  if (kind === "all") {
+    const groups = new Map<string, Message[]>();
+    for (const message of includedMessages) {
+      const group = groups.get(message.chatName) ?? [];
+      group.push(message);
+      groups.set(message.chatName, group);
+    }
+    const rows = [
+      ["Чат", "Сообщений", "Открыто", "Вопросы", "Поручения", "Обещания", "Инциденты"],
+      ...[...groups.entries()].sort((a, b) => b[1].length - a[1].length).map(([name, items]) => [
+        name,
+        String(items.length),
+        String(items.filter((m) => !m.resolved).length),
+        String(items.filter((m) => m.category.includes("questions") && !m.resolved).length),
+        String(items.filter((m) => m.category.includes("assignments") && !m.resolved).length),
+        String(items.filter((m) => m.category.includes("commitments") && !m.resolved).length),
+        String(items.filter((m) => m.category.includes("incidents") && !m.resolved).length),
+      ]),
+      ["ИТОГО", String(includedMessages.length), String(includedMessages.filter((m) => !m.resolved).length),
+        ...["questions", "assignments", "commitments", "incidents"].map((c) => String(includedMessages.filter((m) => m.category.includes(c as never) && !m.resolved).length))],
+      ["Kaiten: карточки на текущий момент", String(includedCards.length),
+        String(includedCards.filter((c) => !c.done).length), "", "", "", ""],
+    ];
+    return rows;
+  }
   return [
-    ["Тип", "ID", "Источник", "Статус"],
-    ...selectedMessages
-      .filter(() => !["kaiten", "overdue"].includes(kind))
-      .map((m) => [
-        "Сообщение",
-        m.id,
-        m.chatName,
-        m.resolved ? "Закрыто" : "Открыто",
-      ]),
-    ...selectedCards
-      .filter(() => !category && kind !== "messages")
-      .map((c) => [
-        "Kaiten",
-        String(c.id),
-        "Доска " + c.boardId,
-        c.done ? "Готово" : "Открыто",
-      ]),
+    ["Тип", "Время / ID", "Источник", "Статус", "Текст"],
+    ...includedMessages.map((m) => [
+      m.category.find((c) => ["questions", "assignments", "commitments", "incidents"].includes(c)) ?? "Сообщение",
+      `${new Date(m.time).toLocaleString("ru-RU")} / ${m.id}`,
+      m.chatName,
+      m.resolved ? "Закрыто" : "Открыто",
+      m.text.replace(/\s+/g, " ").slice(0, 180),
+    ]),
+    ...includedCards.map((c) => [
+      "Kaiten", String(c.id), "Доска " + c.boardId,
+      c.done ? "Готово" : "Открыто", c.title,
+    ]),
   ];
 }
 export function csv(rows: string[][]) {

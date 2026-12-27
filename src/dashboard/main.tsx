@@ -31,6 +31,7 @@ import {
   BarChart3,
   Plug,
   Menu,
+  Check,
 } from "lucide-react";
 import { db, removeAccount } from "../database";
 import { demo } from "../database/demo";
@@ -216,6 +217,7 @@ function App() {
   const [plannerBoardSearch, setPlannerBoardSearch] = useState("");
   const [plannerMonth, setPlannerMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [plannerSelectedDay, setPlannerSelectedDay] = useState(() => localDayKey(new Date()));
+  const [plannerView, setPlannerView] = useState<"day" | "today" | "upcoming" | "unscheduled" | "all">("day");
   const plannerMonthOffset = (plannerMonth.getDay() + 6) % 7;
   const plannerCalendarCells: (Date | undefined)[] = [
     ...Array.from({ length: plannerMonthOffset }, () => undefined),
@@ -236,6 +238,7 @@ function App() {
   const [cardComments, setCardComments] = useState<
     { id: number; text: string }[]
   >([]);
+  const [kaitenUsers, setKaitenUsers] = useState<kaiten.KaitenUser[]>([]);
   const [taskRole, setTaskRole] = useState<kaiten.TaskRole>("any");
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState("");
@@ -266,22 +269,35 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [page, focusedMessageKey, messages, chatFilter]);
   useEffect(() => {
-    if (page !== "integrations" || !a?.kaiten || a.demo) return;
+    if (!a?.kaiten || a.demo) {
+      setKaitenUsers([]);
+      return;
+    }
     let cancelled = false;
     void (async () => {
       try {
         const token = await secret(a.id, "kaiten");
         if (!token) return;
         const latestBoards = await kaiten.boards(a, token);
-        if (!cancelled) await db.boards.bulkPut(latestBoards);
+        if (!cancelled) {
+          await db.boards.bulkPut(latestBoards);
+        }
       } catch {
         // Keep the locally cached board list available when Kaiten is offline.
+      }
+      try {
+        const token = await secret(a.id, "kaiten");
+        if (!token) return;
+        const latestUsers = await kaiten.users(a, token);
+        if (!cancelled) setKaitenUsers(latestUsers);
+      } catch {
+        if (!cancelled) setKaitenUsers([]);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [page, a?.id, a?.kaiten, a?.demo]);
+  }, [a?.id, a?.kaiten, a?.demo]);
   useEffect(() => {
     if (extension && mode === "popup")
       void chrome.windows.getCurrent().then((w) => setWindowId(w.id));
@@ -554,6 +570,7 @@ function App() {
       ...(existing && existing.remindAt === reminderAt && existing.remindedAt
         ? { remindedAt: existing.remindedAt }
         : {}),
+      ...(existing?.completedAt ? { completedAt: existing.completedAt } : {}),
       boardId: plannerBoardId,
       columnId: plannerColumnId,
       state: existing?.state || "draft",
@@ -577,6 +594,28 @@ function App() {
     setPlannerBoardId(task.boardId);
     setPlannerColumnId(task.columnId);
     setPlannerBoardSearch(boards.find((board) => board.id === task.boardId)?.name || "");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  function clearPlannerForm() {
+    setPlannerEditingKey("");
+    setPlannerTitle("");
+    setPlannerDescription("");
+    setPlannerDue("");
+    setPlannerReminder("");
+    setPlannerBoardId(0);
+    setPlannerColumnId(0);
+    setPlannerBoardSearch("");
+  }
+  async function setPlannerCompleted(task: PlannerTask, completed: boolean) {
+    await db.plannerTasks.update(task.key, { completedAt: completed ? Date.now() : undefined, updatedAt: Date.now() });
+  }
+  async function movePlannerTask(task: PlannerTask, due: string) {
+    await db.plannerTasks.update(task.key, { due, updatedAt: Date.now() });
+    if (due) {
+      setPlannerSelectedDay(due);
+      setPlannerMonth(new Date(due + "T12:00:00"));
+      setPlannerView("day");
+    }
   }
   async function deletePlannerTask(task: PlannerTask) {
     const message = task.state === "creating"
@@ -1337,8 +1376,9 @@ function App() {
               {page === "planner" && (
                 <section className="planner-layout">
                   <form className="panel form planner-form" onSubmit={(event) => void run(() => savePlannerTask(event))}>
-                    <h2>{plannerEditingKey ? "Изменить черновик" : "Новая задача"}</h2>
-                    {!a.kaiten && <p className="muted">Сначала подключите Kaiten в разделе «Интеграции».</p>}
+                    <h2>{plannerEditingKey ? `Изменить: ${plannerTitle || "задача"}` : "Новая задача"}</h2>
+                    {plannerEditingKey && plannerTasks.find((task) => task.key === plannerEditingKey)?.state === "created" && <p className="muted">Изменения сохранятся в планировщике. Уже созданная карточка Kaiten останется без изменений.</p>}
+                    {!a.kaiten && <p className="muted">Задачи можно планировать локально. Подключите Kaiten, когда понадобится импорт.</p>}
                     <label>Название<input required maxLength={1024} value={plannerTitle} onChange={(event) => setPlannerTitle(event.target.value)} placeholder="Например, подготовить еженедельный отчёт" /></label>
                     <label>Описание<textarea rows={4} maxLength={32768} value={plannerDescription} onChange={(event) => setPlannerDescription(event.target.value)} placeholder="Контекст и ожидаемый результат" /></label>
                     <div className="planner-fields">
@@ -1350,12 +1390,12 @@ function App() {
                         setPlannerColumnId(match?.columns[0]?.id || 0);
                       }} list="planner-boards" placeholder="Найти доску (необязательно)" /><datalist id="planner-boards">{plannerBoardSearch.trim() ? boards.filter((board) => board.name.toLocaleLowerCase().includes(plannerBoardSearch.trim().toLocaleLowerCase())).map((board) => <option key={board.id} value={board.name} />) : null}</datalist></label>
                       <label>Колонка<select value={plannerColumnId || ""} onChange={(event) => setPlannerColumnId(Number(event.target.value))}><option value="">Выберите колонку</option>{boards.find((board) => board.id === plannerBoardId)?.columns.map((column) => <option key={column.id} value={column.id}>{column.name}</option>)}</select></label>
-                      <label>Срок в Kaiten<input type="date" value={plannerDue} onChange={(event) => setPlannerDue(event.target.value)} /></label>
+                      <label>Срок<input type="date" value={plannerDue} onChange={(event) => setPlannerDue(event.target.value)} /></label>
                       <label>Напомнить<input type="datetime-local" value={plannerReminder} onChange={(event) => setPlannerReminder(event.target.value)} /></label>
                     </div>
                     <div className="planner-form-actions">
                       <button className="primary" type="submit" disabled={busy || !plannerTitle.trim()}><Plus size={16} /> {plannerEditingKey ? "Сохранить изменения" : "Сохранить локально"}</button>
-                      {plannerEditingKey && <button type="button" onClick={() => { setPlannerEditingKey(""); setPlannerTitle(""); setPlannerDescription(""); setPlannerDue(""); setPlannerReminder(""); }}>Отмена</button>}
+                      {plannerEditingKey && <button type="button" onClick={clearPlannerForm}>Отмена</button>}
                     </div>
                   </form>
                   <section className="panel planner-calendar">
@@ -1379,27 +1419,29 @@ function App() {
                     </div>
                   </section>
                   <section className="panel">
-                    <div className="panel-head"><div><h2>Задачи на {new Date(plannerSelectedDay + "T12:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}</h2><p>Задачи сохраняются локально. Импорт в Kaiten выполняется отдельно, после выбора доски и колонки.</p></div></div>
-                    {!activePlannerTasks.some((task) => task.due === plannerSelectedDay) && <div className="empty">На эту дату задач нет</div>}
-                    {activePlannerTasks.filter((task) => task.due === plannerSelectedDay).map((task) => {
+                    <div className="panel-head"><div><h2>{plannerView === "day" ? `Задачи на ${new Date(plannerSelectedDay + "T12:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}` : ({ today: "Сегодня", upcoming: "Ближайшие", unscheduled: "Без срока", all: "Все задачи" }[plannerView])}</h2><p>Задачи сохраняются локально. Импорт в Kaiten выполняется отдельно.</p></div></div>
+                    <div className="planner-view-tabs">{([["day", "Выбранный день"], ["today", "Сегодня"], ["upcoming", "Ближайшие"], ["unscheduled", "Без срока"], ["all", "Все"]] as const).map(([view, label]) => <button key={view} className={plannerView === view ? "selected" : ""} onClick={() => setPlannerView(view)}>{label}</button>)}</div>
+                    {(() => {
+                      const today = localDayKey(new Date());
+                      const shownTasks = activePlannerTasks.filter((task) => {
+                        if (plannerView === "day") return task.due === plannerSelectedDay;
+                        if (plannerView === "today") return task.due === today && !task.completedAt;
+                        if (plannerView === "upcoming") return !!task.due && task.due > today && !task.completedAt;
+                        if (plannerView === "unscheduled") return !task.due && !task.completedAt;
+                        return true;
+                      });
+                      return shownTasks.length === 0 ? <div className="empty">{plannerView === "day" ? "На эту дату задач нет" : "Здесь пока пусто"}</div> : shownTasks.map((task) => {
                       const card = task.createdCardId ? cards.find((item) => item.id === task.createdCardId) : undefined;
-                      const boardName = boards.find((board) => board.id === task.boardId)?.name || "Доска недоступна";
                       return <div className="task planner-task" key={task.key}>
-                        <span className={"task-dot " + (task.state === "error" || task.state === "creating" ? "red" : "")} />
-                        <div><strong>{task.title}</strong><small>{boardName}{task.remindAt ? " · напоминание " + fmt(task.remindAt) + (task.remindedAt ? " · отправлено" : "") : ""}{task.state === "created" ? " · создана в Kaiten" : task.state === "creating" ? " · результат запроса не подтверждён" : task.state === "error" ? " · ошибка: " + task.error : " · черновик"}</small>{card && taskLink(card)}</div>
-                        {task.state === "draft" && <button className="primary" disabled={busy || a.demo || !a.kaiten || !task.boardId || !task.columnId || !boards.some((board) => board.id === task.boardId)} onClick={() => void run(() => createPlannerTask(task))}><Plus size={14} /> Импортировать в Kaiten</button>}
-                        {task.state === "draft" && <button disabled={busy} onClick={() => editPlannerTask(task)}>Изменить</button>}
+                        <button className={"planner-complete " + (task.completedAt ? "done" : "")} aria-label={task.completedAt ? "Вернуть в активные" : "Завершить задачу"} onClick={() => void run(() => setPlannerCompleted(task, !task.completedAt))}><Check size={16} /></button>
+                        <div className={task.completedAt ? "planner-task-done" : ""}><strong>{task.title}</strong><small>{task.due ? `Срок ${new Date(task.due + "T12:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "short" })} · ` : "Без срока · "}{boards.find((board) => board.id === task.boardId)?.name || "Локальная задача"}{task.remindAt ? " · напоминание " + fmt(task.remindAt) + (task.remindedAt ? " · отправлено" : "") : ""}{task.state === "created" ? " · Kaiten" : task.state === "creating" ? " · результат импорта не подтверждён" : task.state === "error" ? " · ошибка импорта: " + task.error : " · локально"}</small>{card && taskLink(card)}</div>
+                        {task.due !== localDayKey(new Date(Date.now() + 86400000)) && !task.completedAt && <button disabled={busy} onClick={() => void run(() => movePlannerTask(task, localDayKey(new Date(Date.now() + 86400000))))}>На завтра</button>}
+                        <button disabled={busy} onClick={() => editPlannerTask(task)}>Изменить</button>
+                        {task.state !== "created" && <button className="primary" disabled={busy || a.demo || !a.kaiten || !task.boardId || !task.columnId || !boards.some((board) => board.id === task.boardId)} onClick={() => void run(() => createPlannerTask(task))}><Plus size={14} /> {task.state === "error" ? "Повторить импорт" : "Импортировать"}</button>}
                         <button disabled={busy} onClick={() => void deletePlannerTask(task)}>Удалить</button>
                       </div>;
-                    })}
-                    <div className="planner-unscheduled">
-                      <h3>Без срока</h3>
-                      {!activePlannerTasks.some((task) => !task.due) && <p className="muted">Нет задач без срока</p>}
-                      {activePlannerTasks.filter((task) => !task.due).map((task) => {
-                        const card = task.createdCardId ? cards.find((item) => item.id === task.createdCardId) : undefined;
-                        return <div className="task planner-task" key={task.key}><div><strong>{task.title}</strong><small>{boards.find((board) => board.id === task.boardId)?.name || "Доска не выбрана"}{task.remindAt ? " · напоминание " + fmt(task.remindAt) : ""}</small>{card && taskLink(card)}</div>{task.state === "draft" && <><button onClick={() => editPlannerTask(task)}>Изменить</button><button className="primary" disabled={busy || a.demo || !a.kaiten || !task.boardId || !task.columnId || !boards.some((board) => board.id === task.boardId)} onClick={() => void run(() => createPlannerTask(task))}>Импортировать в Kaiten</button></>}<button disabled={busy} onClick={() => void deletePlannerTask(task)}>Удалить</button></div>;
-                      })}
-                    </div>
+                      });
+                    })()}
                   </section>
                 </section>
               )}
@@ -2327,14 +2369,21 @@ function App() {
               </select>
             </label>
             <label>
-              ID ответственного
-              <input
-                type="number"
-                min="1"
+              Ответственный
+              <select
                 value={responsible}
                 onChange={(e) => setResponsible(e.target.value)}
-                placeholder="Не указан"
-              />
+              >
+                <option value="">Не назначен</option>
+                {kaitenUsers.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.username ? `@${user.username} · ` : ""}{user.full_name || `Пользователь ${user.id}`}
+                  </option>
+                ))}
+                {responsible && !kaitenUsers.some((user) => String(user.id) === responsible) && (
+                  <option value={responsible}>Ответственный #{responsible}</option>
+                )}
+              </select>
             </label>
             <label className="check">
               <input

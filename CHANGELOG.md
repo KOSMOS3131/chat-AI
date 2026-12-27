@@ -1,3 +1,9 @@
+# 0.1.34
+
+- Telemost private chats and their previously cached messages are removed from monitoring.
+- Kaiten assignees are selected by login and full name.
+- Added grouped report summaries, overdue task filtering, and planner completion controls.
+
 # 0.1.33
 
 - Kaiten monitoring settings now include board search, a compact selected-board list, and a clear description of monitored changes.

@@ -156,6 +156,7 @@ a {
 .sidebar-update-message {
   font-size: 10px;
   line-height: 1.4;
+  text-align: center;
   overflow-wrap: anywhere;
 }
 .sidebar-update {
@@ -232,7 +233,7 @@ a {
 }
 .sidebar-bottom {
   margin-top: auto;
-  padding: 16px 8px 0;
+  padding: 16px 12px 0;
   color: var(--muted);
   font-size: 12px;
   display: flex;
@@ -243,7 +244,9 @@ a {
 .sidebar-monitoring-status {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
+  text-align: center;
 }
 .sidebar-bottom-update {
   justify-content: center;
@@ -645,12 +648,49 @@ header {
 .planner-task > button {
   flex-shrink: 0;
 }
+.planner-view-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 12px 18px 4px;
+}
+.planner-view-tabs button {
+  padding: 7px 11px;
+  color: var(--muted);
+}
+.planner-view-tabs button.selected {
+  color: var(--accent);
+  background: var(--soft);
+  border-color: var(--accent);
+}
+.planner-complete {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.planner-complete.done {
+  color: #32b388;
+  border-color: #32b388;
+}
+.planner-task-done strong {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.planner-task-done small {
+  opacity: 0.7;
+}
 @media (max-width: 900px) {
   .planner-layout {
     grid-template-columns: 1fr;
   }
   .planner-form {
     position: static;
+  }
+  .planner-task {
+    flex-wrap: wrap;
   }
 }
 .form {

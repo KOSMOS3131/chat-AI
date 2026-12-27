@@ -2,6 +2,7 @@ import { platformStorage } from "../platform";
 import { db, key } from "../database";
 import { secret, endpoint } from "../security";
 import { request } from "../integrations/http";
+import { isMyTask } from "../integrations/kaiten";
 import type { Account, Message, Card } from "../types";
 export async function answer(
   a: Account,
@@ -9,12 +10,17 @@ export async function answer(
   messages: Message[],
   cards: Card[],
 ) {
+  const isOverdueQuestion = /\u043f\u0440\u043e\u0441\u0440\u043e\u0447|overdue/i.test(question);
   const open = messages.filter((m) => !m.resolved);
-  const list = messages.map(
+  const list = (isOverdueQuestion ? [] : messages).map(
     (m) => "[" + m.id + "] " + m.author + " · " + m.chatName + ": " + m.text,
   );
   const tasks = cards
-    .filter((c) => !c.done)
+    .filter((c) =>
+      isOverdueQuestion
+        ? isMyTask(a, c) && !!c.due && Date.parse(c.due) < Date.now()
+        : !c.done,
+    )
     .map((c) => "[Kaiten " + c.id + "] " + c.title + " " + c.due);
   if (a.ai.provider === "local") {
     const q = question.toLowerCase();
@@ -26,9 +32,9 @@ export async function answer(
       );
     const pending = cards.filter((c) => !c.done);
     let lines: string[];
-    if (q.includes("просроч"))
+    if (/\u043f\u0440\u043e\u0441\u0440\u043e\u0447|overdue/i.test(q))
       lines = showCards(
-        pending.filter((c) => c.due && Date.parse(c.due) < Date.now()),
+        pending.filter((c) => isMyTask(a, c) && c.due && Date.parse(c.due) < Date.now()),
       );
     else if (q.includes("обещ"))
       lines = showMessages(

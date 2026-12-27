@@ -4,11 +4,40 @@ import { classify, hasDirectMention } from "../src/monitoring/classify";
 import { newAccount } from "../src/types";
 import { db, removeAccount } from "../src/database";
 import { demo } from "../src/database/demo";
-import { csv } from "../src/reports";
+import { csv, report } from "../src/reports";
 import { endpoint } from "../src/security";
 import { request, ApiError } from "../src/integrations/http";
 import { tick } from "../src/monitoring/sync";
+import { answer } from "../src/ai";
 describe("core", () => {
+  it("answers overdue questions with only overdue tasks assigned to this user", async () => {
+    const account = newAccount("assistant-overdue");
+    account.profile.kaitenId = "7";
+    const messages = [
+      { id: "msg", key: "k", accountId: account.id, author: "Other", chatName: "Chat", text: "ordinary message", time: Date.now(), category: ["messages"], resolved: false },
+    ] as Parameters<typeof answer>[2];
+    const cards = [
+      { id: 1, title: "My overdue task", due: "2020-01-01T00:00:00.000Z", responsibleId: 7 },
+      { id: 2, title: "Someone else's overdue task", due: "2020-01-01T00:00:00.000Z", responsibleId: 8 },
+      { id: 3, title: "My future task", due: "2099-01-01T00:00:00.000Z", responsibleId: 7 },
+    ].map((card) => ({
+      key: `${account.id}:${card.id}`,
+      accountId: account.id,
+      description: "",
+      boardId: 1,
+      columnId: 1,
+      blocked: false,
+      priority: 0,
+      participantIds: [],
+      done: false,
+      ...card,
+    }));
+    expect(await answer(account, "Какие задачи просрочены?", messages, cards)).toContain("My overdue task");
+    const result = await answer(account, "Какие задачи просрочены?", messages, cards);
+    expect(result).not.toContain("Someone else's overdue task");
+    expect(result).not.toContain("My future task");
+    expect(result).not.toContain("ordinary message");
+  });
   it("matches only explicit mentions of the configured login", () => {
     const profile = { ...newAccount("test").profile, login: " @alex ", name: "Алексей" };
     for (const text of ["@alex, привет", "Привет, @ALEX.", "(@alex)"])
@@ -72,6 +101,22 @@ describe("core", () => {
     expect(() => endpoint("http://evil.example")).toThrow();
     expect(() => endpoint("https://user:password@test.com")).toThrow();
     expect(csv([["=SUM(1)"]])).toBe('"\'=SUM(1)"');
+  });
+  it("builds a grouped report instead of listing every message", () => {
+    const now = Date.now();
+    const messages = [
+      { id: "1", chatName: "Support", time: now, category: ["questions", "messages"], resolved: false },
+      { id: "2", chatName: "Support", time: now, category: ["messages"], resolved: true },
+      { id: "3", chatName: "Ops", time: now, category: ["incidents", "messages"], resolved: false },
+    ] as Parameters<typeof report>[0];
+    const cards = [{ id: 8, boardId: 2, done: false }] as Parameters<typeof report>[1];
+    expect(report(messages, cards, 1, "all")).toEqual([
+      ["Чат", "Сообщений", "Открыто", "Вопросы", "Поручения", "Обещания", "Инциденты"],
+      ["Support", "2", "1", "1", "0", "0", "0"],
+      ["Ops", "1", "1", "0", "0", "0", "1"],
+      ["ИТОГО", "3", "2", "1", "0", "0", "1"],
+      ["Kaiten: карточки на текущий момент", "1", "1", "", "", "", ""],
+    ]);
   });
   it("handles retry-after without exposing response text", async () => {
     vi.stubGlobal(

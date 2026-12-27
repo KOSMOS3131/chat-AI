@@ -32,7 +32,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Validate release version
-        run: node -e "if ('v' + require('./package.json').version !== process.env.RELEASE_TAG) process.exit(1)"
+        run: node -e "const fs=require('fs'); const npm=require('./package.json').version; const cargo=fs.readFileSync('src-tauri/Cargo.toml','utf8').match(/^version = \"([^\"]+)\"/m)?.[1]; if ('v' + npm !== process.env.RELEASE_TAG || cargo !== npm) throw Error('Release tag, package.json, and Cargo.toml versions must match')"
       - name: Determine release title
         id: title
         run: echo "name=$RELEASE_TAG ($(git rev-parse --short=7 HEAD))" >> "$GITHUB_OUTPUT"
