@@ -4,14 +4,14 @@
 
 ## Скачать последнюю версию
 
-Текущий стабильный релиз — [v0.1.14](https://github.com/KOSMOS3131/chat-AI/releases/tag/v0.1.14).
+Последний опубликованный релиз доступен на [GitHub Releases](https://github.com/KOSMOS3131/chat-AI/releases/latest).
 
-| Платформа | Установщик | Размер |
-|---|---|---:|
-| Windows 64-bit | [AI Chat Manager (.exe)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.14/AI.Chat.Manager_0.1.14_x64-setup.exe) | 4,27 МБ |
-| macOS Apple Silicon (M-серия) | [AI Chat Manager (.dmg)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.14/AI.Chat.Manager_0.1.14_aarch64.dmg) | 6,71 МБ |
-| macOS Intel | [AI Chat Manager (.dmg)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.14/AI.Chat.Manager_0.1.14_x64.dmg) | 7,05 МБ |
-| Chrome / Edge | [Расширение (.zip)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.14/AIChatManager-v0.1.14.zip) | 0,14 МБ |
+| Платформа | Установщик версии 0.1.15 |
+|---|---|
+| Windows 64-bit | [AI Chat Manager (.exe)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.15/AI.Chat.Manager_0.1.15_x64-setup.exe) |
+| macOS Apple Silicon (M-серия) | [AI Chat Manager (.dmg)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.15/AI.Chat.Manager_0.1.15_aarch64.dmg) |
+| macOS Intel | [AI Chat Manager (.dmg)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.15/AI.Chat.Manager_0.1.15_x64.dmg) |
+| Chrome / Edge | [Расширение (.zip)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.15/AIChatManager-v0.1.15.zip) |
 
 [Все релизы и история версий](https://github.com/KOSMOS3131/chat-AI/releases)
 
@@ -59,13 +59,13 @@
 
 **Windows.** Скачайте и запустите EXE-установщик.
 
-**macOS.** Скачайте DMG для своего процессора, откройте образ и перенесите AI Chat Manager в «Программы». Версия 0.1.14 подписана ad-hoc без нотарификации Apple; при первом запуске может потребоваться разрешение в разделе «Конфиденциальность и безопасность» системных настроек.
+**macOS.** Скачайте DMG для своего процессора, откройте образ и перенесите AI Chat Manager в «Программы». При использовании подписи ad-hoc без нотарификации Apple может потребоваться разрешение в разделе «Конфиденциальность и безопасность» системных настроек.
 
 При запуске и затем каждый час приложение проверяет обновления. Подписанная новая версия загружается в фоне и устанавливается при закрытии окна. В настройках можно проверить обновления вручную, посмотреть изменения и установить загруженную версию с перезапуском.
 
 ## Установка расширения Chrome / Edge
 
-1. Распакуйте AIChatManager-v0.1.14.zip в отдельную папку.
+1. Распакуйте ZIP-файл расширения из релиза в отдельную папку.
 2. Откройте chrome://extensions или edge://extensions и включите режим разработчика.
 3. Выберите «Загрузить распакованное расширение», указав папку с manifest.json.
 4. Нажмите иконку расширения. Из Popup можно открыть полноценную страницу или боковую панель (если API доступен).

@@ -38,6 +38,9 @@ jobs:
       - run: npm ci
       - name: Validate release version
         run: node -e "if ('v' + require('./package.json').version !== process.env.RELEASE_TAG) process.exit(1)"
+      - name: Determine release title
+        id: title
+        run: echo "name=$RELEASE_TAG ($(git rev-parse --short=7 HEAD))" >> "$GITHUB_OUTPUT"
       - run: npm run build
       - run: npm test
       - name: Select build targets
@@ -55,6 +58,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ steps.title.outputs.name }}
           draft: true
           generate_release_notes: true
           files: AIChatManager-${{ env.RELEASE_TAG }}.zip
@@ -141,4 +145,4 @@ jobs:
           gh release download "$RELEASE_TAG" --pattern latest.json
           node -e "const p=require('./latest.json'); if ('v'+p.version!==process.env.RELEASE_TAG) throw Error('Version mismatch'); for(const platform of ['windows-x86_64','darwin-aarch64','darwin-x86_64']) if(!p.platforms?.[platform]?.url || !p.platforms[platform].signature) throw Error('Missing signed asset: '+platform)"
       - name: Publish complete release
-        run: gh release edit "$RELEASE_TAG" --draft=false
+        run: gh release edit "$RELEASE_TAG" --title "$RELEASE_TAG ($(git rev-parse --short=7 HEAD))" --draft=false
