@@ -8,4 +8,3 @@
 - Ollama: https://docs.ollama.com/faq
 - GigaChat: https://developers.sber.ru/docs/ru/gigachat/api/reference/rest/post-token
 - Yandex AI Studio: https://aistudio.yandex.cloud/en/docs/ai-studio/operations/generation/completions-basic
-- Chromium: https://developer.chrome.com/docs/extensions/develop/concepts/network-requests и https://developer.chrome.com/docs/extensions/reference/api/sidePanel

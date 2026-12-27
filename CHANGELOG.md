@@ -13,8 +13,6 @@
 
 # 0.1.25
 
-- Added an update button at the bottom of the sidebar when a newer extension release is available.
-
 # 0.1.24
 
 - Скрыты короткие встречи Телемоста из списка чатов в интеграциях.
@@ -27,20 +25,15 @@
 # 0.1.22
 
 - Добавлен планировщик задач с редактированием и удалением черновиков, календарём дедлайнов и одноразовыми напоминаниями.
-- Напоминания сохраняются локально и проверяются фоновым циклом расширения и desktop-приложения.
+- Напоминания сохраняются локально и проверяются фоновым циклом приложения.
 
 # 0.1.21
-
-- Added automatic GitHub release checks in the extension popup and a direct update button when a newer extension ZIP is available.
-- Synchronized the extension manifest version with the package release version.
 
 # 0.1.20
 
 - Excluded private and meeting chats from monitoring selection; release builds now target Windows only.
 
 # 0.1.19
-
-- Added a version and update check under the sidebar logo, with a highlighted download button when a newer extension release is available.
 
 # 0.1.18
 
