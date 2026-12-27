@@ -156,6 +156,13 @@ test("MV3 required authorization and demo workflow", async ({}, testInfo) => {
     await expect(page.getByText("Чужая карточка", { exact: true })).toHaveCount(
       0,
     );
+    await expect(page.locator("nav").getByRole("button", { name: "Отчёты", exact: true })).toHaveCount(0);
+    await expect(page.locator("nav").getByRole("button", { name: "Диагностика", exact: true })).toHaveCount(0);
+    await page.getByLabel("Быстрый поиск").fill("несуществующий запрос");
+    await expect(page.getByText("Моя карточка", { exact: true })).toHaveCount(0);
+    await page.getByLabel("Быстрый поиск").fill("Моя карточка");
+    await expect(page.getByText("Моя карточка", { exact: true })).toBeVisible();
+    await page.getByLabel("Быстрый поиск").clear();
     await expect(
       page.locator(".task").filter({ hasText: "Моя карточка" }).getByRole("link", { name: "Открыть в Kaiten" }),
     ).toHaveAttribute(
@@ -198,6 +205,7 @@ test("MV3 required authorization and demo workflow", async ({}, testInfo) => {
     await expect(page.getByText("Моя карточка", { exact: true })).toBeVisible();
     await expect(page.getByText("Карточка участника", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Настройки", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Автоматическое создание карточек" })).toHaveCount(0);
     await page
       .getByRole("button", { name: "Открыть демо", exact: true })
       .click();
@@ -252,6 +260,18 @@ test("MV3 required authorization and demo workflow", async ({}, testInfo) => {
     await page.getByRole("button", { name: "Что я обещал выполнить?" }).click();
     await page.getByRole("button", { name: "Спросить" }).click();
     await expect(page.locator(".result")).toContainText("Подготовлю");
+    const selectionId = "12345678-1234-1234-1234-123456789012";
+    await worker.evaluate(async (id) => {
+      await chrome.storage.session.set({ ["selection:" + id]: { action: "selection-card", text: "Проверить VPN", expires: Date.now() + 300000 } });
+    }, selectionId);
+    const selectionTab = await context.newPage();
+    await selectionTab.goto("chrome-extension://" + id + "/index.html?selection=" + selectionId);
+    await expect(selectionTab.getByLabel("Выделенный текст")).toHaveValue("Проверить VPN");
+    await selectionTab.getByRole("button", { name: "Подготовить карточку" }).click();
+    await expect(selectionTab.getByRole("heading", { name: "Проект карточки" })).toBeVisible();
+    await expect(selectionTab.getByLabel("Название", { exact: true })).toHaveValue("Проверить VPN");
+    await selectionTab.getByRole("button", { name: "Отмена" }).click();
+    await selectionTab.close();
     await page.goto("chrome-extension://" + id + "/popup.html");
     await expect(
       page.getByRole("heading", { name: "Добрый день, Алексей" }),

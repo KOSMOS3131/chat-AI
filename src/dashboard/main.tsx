@@ -64,15 +64,15 @@ import * as kaiten from "../integrations/kaiten";
 import { answer } from "../ai";
 import { report, csv, markdown, download } from "../reports";
 import { badge } from "../notifications";
-import { hasDirectMention } from "../monitoring/classify";
+import { classify, hasDirectMention } from "../monitoring/classify";
 import { desktop, platformStorage, openExternal, confirmAction } from "../platform";
 import { useDesktopUpdates } from "../platform/updates";
 import { sync as syncAccount, awaitSync, tick } from "../monitoring/sync";
 import "./style.css";
 const mode = document.body.dataset.mode || "index";
-const extension = !!globalThis.chrome?.runtime?.id;
+const extension = !desktop && !!globalThis.chrome?.runtime?.id;
 const installed = desktop || extension;
-const sections = [
+const allSections = [
   ["home", "Главная", House],
   ["mentions", "Мои упоминания", AtSign],
   ["messages", "Сообщения", MessageCircle],
@@ -90,6 +90,10 @@ const sections = [
   ["settings", "Настройки", Settings],
   ["diagnostics", "Диагностика", Shield],
 ] as const;
+const sections = extension
+  ? allSections.filter(([page]) => !["reports", "diagnostics"].includes(page))
+  : allSections;
+type SelectionRequest = { id: string; action: string; text: string; expires: number };
 const labels: Record<string, string> = {
   mentions: "Упоминание",
   questions: "Вопрос",
@@ -109,9 +113,26 @@ const overdue = (c: Card) =>
   !c.done && !!c.due && Date.parse(c.due) < Date.now();
 function App() {
   const [active, setActive] = useState(localStorage.getItem("active") || "");
-  const [page, setPage] = useState(mode === "options" ? "settings" : "home");
+  const [page, setPage] = useState(mode === "options" ? "settings" : extension && new URLSearchParams(location.search).get("page") === "notifications" ? "notifications" : "home");
+  const [selection, setSelection] = useState<SelectionRequest>();
+  useEffect(() => {
+    if (!extension) return;
+    const requestId = new URLSearchParams(location.search).get("selection");
+    if (!requestId || !/^[0-9a-f-]{36}$/i.test(requestId)) return;
+    const key = "selection:" + requestId;
+    void chrome.storage.session.get(key).then(async (values) => {
+      const request = values[key] as SelectionRequest | undefined;
+      if (!request || request.expires < Date.now()) return;
+      setSelection({ ...request, id: requestId });
+      setPage("assistant");
+      await chrome.storage.session.remove(key);
+      history.replaceState(null, "", location.pathname);
+    }).catch(() => undefined);
+  }, []);
   const [theme, setTheme] = useState(localStorage.getItem("theme") || "light");
   const [search, setSearch] = useState("");
+  const [chatFilter, setChatFilter] = useState("");
+  const [focusedMessageKey, setFocusedMessageKey] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -202,6 +223,14 @@ function App() {
   const [setupKaitenUrl, setSetupKaitenUrl] = useState("");
   const [setupKaitenToken, setSetupKaitenToken] = useState("");
   useEffect(() => {
+    if (page !== "messages" || !focusedMessageKey) return;
+    const target = document.getElementById("message-" + CSS.escape(focusedMessageKey));
+    if (!target) return;
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    const timer = window.setTimeout(() => setFocusedMessageKey(""), 2800);
+    return () => window.clearTimeout(timer);
+  }, [page, focusedMessageKey, messages, chatFilter]);
+  useEffect(() => {
     if (extension && mode === "popup")
       void chrome.windows.getCurrent().then((w) => setWindowId(w.id));
   }, []);
@@ -247,6 +276,11 @@ function App() {
     localStorage.setItem("active", id);
     setTaskRole("any");
     setResult("");
+    if (extension) {
+      setDraft(undefined);
+      setEdit(undefined);
+      setChatFilter("");
+    }
   }
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -356,12 +390,20 @@ function App() {
     setPage(p);
     setNav(false);
     setSearch("");
+    setChatFilter("");
     setTaskRole("any");
   }
   const open = messages.filter((m) => !m.resolved);
   const myTasks = a ? cards.filter((card) => kaiten.isMyTask(a, card)) : [];
-  const visibleTasks = a ? myTasks.filter((card) =>
-    kaiten.isMyTask(a, card, taskRole) && (page !== "overdue" || overdue(card))
+  const orderedTasks = extension ? [...myTasks].sort((a, b) =>
+    Number(a.done) - Number(b.done) ||
+    (Date.parse(a.due) || Infinity) - (Date.parse(b.due) || Infinity) ||
+    b.priority - a.priority) : myTasks;
+  const matchesCard = (card: Card) => !search || [card.title, card.description, String(card.id)].join(" ").toLowerCase().includes(search.toLowerCase());
+  const visibleTasks = a ? orderedTasks.filter((card) =>
+    kaiten.isMyTask(a, card, taskRole) &&
+    (page !== "overdue" || overdue(card)) &&
+    (!extension || matchesCard(card))
   ) : [];
   const taskDataNeedsSync =
     !!a && !a.demo && !!a.kaiten &&
@@ -391,9 +433,12 @@ function App() {
   const filtered = messages
     .filter(
       (m) =>
-        ((page === "home" || page === "messages")
-            ? !!a && !m.own && hasDirectMention(m.text, a.profile)
+        (page === "home"
+          ? !!a && !m.own && hasDirectMention(m.text, a.profile)
+          : page === "messages"
+            ? (!!chatFilter || (extension && !!search)) || (!!a && !m.own && hasDirectMention(m.text, a.profile))
             : m.category.includes(page as never) && !m.resolved) &&
+        (!extension || !chatFilter || m.chatId === chatFilter) &&
         (!unreadOnly || page !== "messages" || m.unread) &&
         (!search ||
           [m.text, m.author, m.chatName]
@@ -461,7 +506,7 @@ function App() {
     <div className="message-list">
       {list.length ? (
         list.map((m) => (
-          <article className="message" key={m.key}>
+          <article id={"message-" + m.key} className={"message" + (focusedMessageKey === m.key ? " message-focused" : "")} key={m.key}>
             <div className="avatar">{m.author.slice(0, 2).toUpperCase()}</div>
             <div className="message-body">
               <div className="message-meta">
@@ -482,6 +527,25 @@ function App() {
                 </span>
               </div>
               <div className="message-actions">
+                {m.category.includes("questions") && !m.resolved && (
+                  <button
+                    className="message-jump"
+                    onClick={() => {
+                      setFocusedMessageKey(m.key);
+                      setPage("messages");
+                      setChatFilter(m.chatId);
+                      setSearch("");
+                      setUnreadOnly(false);
+                    }}
+                  >
+                    Перейти к сообщению
+                  </button>
+                )}
+                {extension && <button className="text-button" onClick={() => {
+                  navigate("messages");
+                  setChatFilter(m.chatId);
+                  setUnreadOnly(false);
+                }}>Сообщения чата</button>}
                 <button
                   className="text-button"
                   onClick={() =>
@@ -490,7 +554,7 @@ function App() {
                 >
                   {m.resolved ? "Вернуть в работу" : "Отметить решённым"}
                 </button>
-                {m.category.includes("assignments") && (
+                {(extension || m.category.includes("assignments")) && (
                   <button className="text-button" onClick={() => startDraft(m)}>
                     Создать карточку
                   </button>
@@ -672,7 +736,7 @@ function App() {
                 run(async () => {
                   await save({ setupCompleted: true });
                   setSetupOpen(false);
-                  setPage("home");
+                  setPage(extension && selection ? "assistant" : "home");
                 })
               }
             >
@@ -927,6 +991,10 @@ function App() {
               )}
               {page === "home" && (
                 <>
+                  {extension && <div className="search">
+                    <Search size={18} />
+                    <input aria-label="Быстрый поиск" placeholder="Поиск по сообщениям и задачам" value={search} onChange={(e) => setSearch(e.target.value)} />
+                  </div>}
                   <div className="metrics">
                     {[
                       ["mentions", "Упоминания", AtSign],
@@ -965,7 +1033,7 @@ function App() {
                           Мои @-упоминания →
                         </button>
                       </div>
-                      {messageList(filtered.slice(0, 5))}
+                      {messageList(extension && search ? filtered : filtered.slice(0, 5))}
                     </section>
                     <section className="panel">
                       <div className="panel-head">
@@ -980,7 +1048,7 @@ function App() {
                           Все →
                         </button>
                       </div>
-                      {myTasks.slice(0, 5).map((c) => (
+                      {(extension ? orderedTasks.filter(matchesCard).slice(0, search ? undefined : 5) : myTasks.slice(0, 5)).map((c) => (
                         <div className="task" key={c.key}>
                           <span
                             className={"task-dot " + (overdue(c) ? "red" : "")}
@@ -1055,7 +1123,11 @@ function App() {
                       </label>
                     )}
                   </div>
-                  {page === "messages" && !a.profile.login.trim() && (
+                  {extension && chatFilter && <div className="suggestions">
+                    <span>{chats.find((chat) => chat.id === chatFilter)?.name || messages.find((message) => message.chatId === chatFilter)?.chatName}</span>
+                    <button onClick={() => setChatFilter("")}>Сбросить фильтр чата</button>
+                  </div>}
+                  {page === "messages" && !a.profile.login.trim() && (!extension || (!search && !chatFilter)) && (
                     <p className="muted">
                       Укажите свой логин в личном профиле, чтобы видеть
                       сообщения с @-упоминаниями.
@@ -1070,6 +1142,7 @@ function App() {
                     <p className="muted">Обновите синхронизацию с Kaiten для загрузки актуальных ответственных, участников и ссылок.</p>
                   )}
                   <div className="panel-head">
+                    {extension && <div className="search"><Search size={18} /><input placeholder="Поиск по задачам" value={search} onChange={(e) => setSearch(e.target.value)} /></div>}
                     <select aria-label="Роль в задаче" value={taskRole} onChange={(e) => setTaskRole(e.target.value as kaiten.TaskRole)}>
                       <option value="any">Ответственный или участник</option>
                       <option value="responsible">Ответственный</option>
@@ -1473,6 +1546,7 @@ function App() {
                   </section>
                   <section className="panel form">
                     <h2>Мониторинг</h2>
+                    {!extension && <>
                     <h3>Автоматическое создание карточек</h3>
                     <p>
                       Только новые поручения с прямым @-упоминанием вашего
@@ -1561,6 +1635,7 @@ function App() {
                       />{" "}
                       Разрешаю автоматическое создание
                     </label>
+                    </>}
                     <label className="check">
                       <input
                         type="checkbox"
@@ -1787,7 +1862,27 @@ function App() {
                   </section>
                 </div>
               )}
-              {page === "assistant" && (
+              {extension && selection && page === "assistant" && (
+                <section className="panel form">
+                  <h2>Выделенный текст</h2>
+                  <textarea aria-label="Выделенный текст" value={selection.text} onChange={(e) => setSelection({ ...selection, text: e.target.value })} />
+                  <button disabled={busy || !selection.text.trim()} onClick={() => {
+                    const text = selection.text.trim();
+                    const m: Message = { key: id + ":selection:" + selection.id, accountId: id, id: selection.id, chatId: "selection", chatName: "Выделенный текст", author: "", authorId: "", text, time: Date.now(), own: false, resolved: false, ...classify(text, a.profile, false, false) };
+                    if (selection.action === "selection-card") { startDraft(m); return; }
+                    void run(async () => {
+                      if (a.ai.provider === "local") {
+                        if (selection.action === "selection-reply") throw Error("Для подготовки ответа подключите ИИ в интеграциях");
+                        setResult(m.category.map((category) => labels[category]).join(", ") + "\n" + m.reason);
+                      } else setResult(await answer(a, selection.action === "selection-reply" ? "Подготовь краткий ответ на выделенный текст" : "Проанализируй только выделенный текст, выдели задачи и важные сведения", [m], []));
+                    });
+                  }}>{selection.action === "selection-card" ? "Подготовить карточку" : selection.action === "selection-reply" ? "Подготовить ответ" : "Проанализировать"}</button>
+                  <pre className="result">{result}</pre>
+                  {result && <button onClick={() => run(() => navigator.clipboard.writeText(result))}>Копировать результат</button>}
+                  <button onClick={() => { setSelection(undefined); setResult(""); }}>Закрыть</button>
+                </section>
+              )}
+              {page === "assistant" && (!extension || !selection) && (
                 <section className="panel form">
                   <h2>Спросите о рабочем дне</h2>
                   <div className="suggestions">
@@ -1795,7 +1890,7 @@ function App() {
                       "Кто ожидает от меня ответа?",
                       "Какие задачи просрочены?",
                       "Что я обещал выполнить?",
-                      "Подготовь отчёт за день",
+                      ...(!extension ? ["Подготовь отчёт за день"] : []),
                     ].map((q) => (
                       <button key={q} onClick={() => setQuestion(q)}>
                         {q}
@@ -1812,7 +1907,7 @@ function App() {
                     disabled={!question || busy}
                     onClick={() =>
                       run(async () =>
-                        setResult(await answer(a, question, messages, cards)),
+                        setResult(await answer(extension ? { ...a, ai: { ...a.ai, provider: "local" } } : a, question, messages, cards)),
                       )
                     }
                   >
@@ -1821,7 +1916,7 @@ function App() {
                   <pre className="result">{result}</pre>
                 </section>
               )}
-              {page === "reports" && (
+              {!extension && page === "reports" && (
                 <section className="panel form">
                   <h2>Рабочая сводка</h2>
                   <label>
@@ -1916,7 +2011,7 @@ function App() {
                   )}
                 </section>
               )}
-              {page === "diagnostics" && (
+              {!extension && page === "diagnostics" && (
                 <section className="panel form">
                   <h2>Состояние сервисов</h2>
                   {cursors

@@ -402,6 +402,11 @@ header {
 .message:last-child {
   border-bottom: 0;
 }
+.message-focused {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  box-shadow: inset 3px 0 var(--accent);
+  transition: background 250ms ease;
+}
 .message-body {
   min-width: 0;
   flex: 1;
@@ -452,6 +457,22 @@ header {
 }
 .message-actions {
   margin-top: 7px;
+}
+.message-jump {
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line));
+  border-radius: 6px;
+  padding: 5px 9px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.message-jump:hover,
+.message-jump:focus-visible {
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel));
+  outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  outline-offset: 1px;
 }
 .task {
   display: flex;

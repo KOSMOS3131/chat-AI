@@ -75,6 +75,7 @@ async function syncChat(a: Account, c: Chat, t: string, threadId?: string) {
       const currentAccount = await db.accounts.get(a.id);
       const rule = currentAccount?.automation;
       if (
+        !globalThis.chrome?.runtime?.id &&
         !old &&
         rule?.enabled &&
         m.time >= rule.after &&
