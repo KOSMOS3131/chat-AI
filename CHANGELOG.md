@@ -1,3 +1,8 @@
+# 0.1.21
+
+- Added automatic GitHub release checks in the extension popup and a direct update button when a newer extension ZIP is available.
+- Synchronized the extension manifest version with the package release version.
+
 # 0.1.20
 
 - Excluded private and meeting chats from monitoring selection; release builds now target Windows only.

@@ -6,10 +6,10 @@
 
 Последний опубликованный релиз доступен на [GitHub Releases](https://github.com/KOSMOS3131/chat-AI/releases/latest).
 
-| Платформа | Установщик версии 0.1.20 |
+| Платформа | Установщик версии 0.1.21 |
 |---|---|
-| Windows 64-bit | [AI Chat Manager (.exe)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.20/AI.Chat.Manager_0.1.20_x64-setup.exe) |
-| Chrome / Edge | [Расширение (.zip)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.20/AIChatManager-v0.1.20.zip) |
+| Windows 64-bit | [AI Chat Manager (.exe)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.21/AI.Chat.Manager_0.1.21_x64-setup.exe) |
+| Chrome / Edge | [Расширение (.zip)](https://github.com/KOSMOS3131/chat-AI/releases/download/v0.1.21/AIChatManager-v0.1.21.zip) |
 
 [Все релизы и история версий](https://github.com/KOSMOS3131/chat-AI/releases)
 

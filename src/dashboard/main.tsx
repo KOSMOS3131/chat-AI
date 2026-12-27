@@ -309,9 +309,6 @@ function App() {
       } catch {
         // Unpacked installs do not have a browser-store update source.
       }
-      const origin = "https://api.github.com/*";
-      const granted = await chrome.permissions.request({ origins: [origin] });
-      if (!granted) throw Error("Разрешите доступ к GitHub для проверки релизов");
       const response = await fetch(
         "https://api.github.com/repos/KOSMOS3131/chat-AI/releases/latest",
         { headers: { Accept: "application/vnd.github+json" } },
@@ -357,6 +354,10 @@ function App() {
       setUpdateBusy(false);
     }
   }
+  useEffect(() => {
+    if (!extension) return;
+    void checkForUpdates();
+  }, [extension]);
   const save = (patch: Partial<Account>) =>
     a ? db.accounts.update(a.id, patch) : Promise.resolve(0);
   const rememberAuthorizationControl = (
