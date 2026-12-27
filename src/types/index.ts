@@ -91,6 +91,8 @@ export interface Board {
   id: number;
   name: string;
   spaceId?: number;
+  spaceName?: string;
+  spaces?: { id: number; name: string }[];
   columns: { id: number; name: string }[];
 }
 export interface Card {

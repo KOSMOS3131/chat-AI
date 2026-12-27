@@ -1,3 +1,8 @@
+# 0.1.26
+
+- Kaiten board monitoring can now be selected by space, with boards grouped under their spaces.
+- Kaiten space loading now follows pagination and keeps shared boards from appearing as duplicate entries.
+
 # 0.1.25
 
 - Added an update button at the bottom of the sidebar when a newer extension release is available.

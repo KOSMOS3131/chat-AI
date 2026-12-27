@@ -61,12 +61,28 @@ export async function currentUser(a: Account, t: string) {
 }
 export async function boards(a: Account, t: string) {
   const result: Board[] = [];
-  const spaces = await request<{ id: number }[]>(base(a) + "/spaces", t);
+  const spaces: { id: number; title: string }[] = [];
+  for (let offset = 0; ; offset += 100) {
+    const page = await request<{ id: number; title: string }[]>(
+      base(a) + "/spaces?limit=100&offset=" + offset,
+      t,
+    );
+    spaces.push(...page);
+    if (page.length < 100) break;
+  }
+  const byId = new Map<number, Board>();
   for (const s of spaces) {
     const bs = await request<
       { id: number; title: string; columns?: { id: number; title: string }[] }[]
     >(base(a) + "/spaces/" + s.id + "/boards", t);
     for (const b of bs) {
+      const placement = { id: s.id, name: s.title };
+      const existing = byId.get(b.id);
+      if (existing) {
+        if (!existing.spaces?.some((space) => space.id === s.id))
+          existing.spaces?.push(placement);
+        continue;
+      }
       const columns =
         b.columns ||
         (await request<{ id: number; title: string }[]>(
@@ -79,8 +95,11 @@ export async function boards(a: Account, t: string) {
         id: b.id,
         name: b.title,
         spaceId: s.id,
+        spaceName: s.title,
+        spaces: [placement],
         columns: columns.map((c) => ({ id: c.id, name: c.title })),
       });
+      byId.set(b.id, result[result.length - 1]);
     }
   }
   return result;

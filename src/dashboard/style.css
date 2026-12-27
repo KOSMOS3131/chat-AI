@@ -685,6 +685,22 @@ header {
   align-items: center;
   gap: 8px;
 }
+.kaiten-board-picker {
+  display: grid;
+  gap: 12px;
+}
+.kaiten-board-list {
+  display: grid;
+  gap: 9px;
+  max-height: 320px;
+  overflow: auto;
+  padding-right: 4px;
+}
+.kaiten-board-list .check .muted {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 400;
+}
 .form form {
   display: flex;
   flex-direction: column;

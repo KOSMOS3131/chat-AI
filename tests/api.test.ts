@@ -79,6 +79,45 @@ describe("Yandex PKCE authorization", () => {
   });
 });
 describe("official API fixture contracts", () => {
+  it("loads every Kaiten space page and groups shared boards by their spaces", async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) => ({
+      id: index + 1,
+      title: `Space ${index + 1}`,
+    }));
+    const secondPage = [{ id: 101, title: "Final space" }];
+    const mock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/spaces"))
+        return response(url.searchParams.get("offset") === "100" ? secondPage : firstPage);
+      const spaceId = Number(url.pathname.split("/").at(-2));
+      const boardRows = spaceId === 1
+        ? [{ id: 77, title: "Shared board", columns: [{ id: 5, title: "To do" }] }]
+        : spaceId === 101
+          ? [
+              { id: 77, title: "Shared board", columns: [{ id: 5, title: "To do" }] },
+              { id: 88, title: "Last board", columns: [{ id: 6, title: "Inbox" }] },
+            ]
+          : [];
+      return response(boardRows);
+    });
+    vi.stubGlobal("fetch", mock);
+
+    const account = newAccount("kaiten-spaces");
+    account.kaiten = "https://test.kaiten.ru";
+    const result = await kaiten.boards(account, "fixture-token");
+
+    expect(mock.mock.calls.filter(([input]) => new URL(String(input)).pathname.endsWith("/spaces"))).toHaveLength(2);
+    expect(result.map((board) => board.id)).toEqual([77, 88]);
+    expect(result[0].spaces).toEqual([
+      { id: 1, name: "Space 1" },
+      { id: 101, name: "Final space" },
+    ]);
+    expect(result[1]).toMatchObject({
+      name: "Last board",
+      spaceId: 101,
+      spaceName: "Final space",
+    });
+  });
   it("restores remembered service authorizations independently after a browser restart", async () => {
     const data: Record<string, unknown> = {};
     const session = {

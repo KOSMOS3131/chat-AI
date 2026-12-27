@@ -41,6 +41,7 @@ import {
   type Profile,
   type Message,
   type Card,
+  type Board,
   type PlannerTask,
 } from "../types";
 import {
@@ -265,6 +266,23 @@ function App() {
     const timer = window.setTimeout(() => setFocusedMessageKey(""), 2800);
     return () => window.clearTimeout(timer);
   }, [page, focusedMessageKey, messages, chatFilter]);
+  useEffect(() => {
+    if (page !== "integrations" || !a?.kaiten || a.demo) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const token = await secret(a.id, "kaiten");
+        if (!token) return;
+        const latestBoards = await kaiten.boards(a, token);
+        if (!cancelled) await db.boards.bulkPut(latestBoards);
+      } catch {
+        // Keep the locally cached board list available when Kaiten is offline.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [page, a?.id, a?.kaiten, a?.demo]);
   useEffect(() => {
     if (extension && mode === "popup")
       void chrome.windows.getCurrent().then((w) => setWindowId(w.id));
@@ -798,22 +816,11 @@ function App() {
               </label>
             ))}
             <h3>Доски Kaiten</h3>
-            {boards.map((b) => (
-              <label className="check" key={b.key}>
-                <input
-                  type="checkbox"
-                  checked={a.boardIds.includes(b.id)}
-                  onChange={(e) =>
-                    save({
-                      boardIds: e.target.checked
-                        ? [...a.boardIds, b.id]
-                        : a.boardIds.filter((x) => x !== b.id),
-                    })
-                  }
-                />
-                {b.name}
-              </label>
-            ))}
+            <KaitenBoardPicker
+              boards={boards}
+              selectedBoardIds={a.boardIds}
+              onChange={(boardIds) => save({ boardIds })}
+            />
           </>
         )}
         {status && <p role="status">{status}</p>}
@@ -1540,22 +1547,11 @@ function App() {
                       />
                     )}
                     <h3>Доски для мониторинга</h3>
-                    {boards.map((b) => (
-                      <label className="check" key={b.key}>
-                        <input
-                          type="checkbox"
-                          checked={a.boardIds.includes(b.id)}
-                          onChange={(e) =>
-                            save({
-                              boardIds: e.target.checked
-                                ? [...a.boardIds, b.id]
-                                : a.boardIds.filter((x) => x !== b.id),
-                            })
-                          }
-                        />
-                        {b.name}
-                      </label>
-                    ))}
+                    <KaitenBoardPicker
+                      boards={boards}
+                      selectedBoardIds={a.boardIds}
+                      onChange={(boardIds) => save({ boardIds })}
+                    />
                   </section>
                   <section className="panel form">
                     <h2>ИИ-провайдер</h2>
@@ -2718,6 +2714,75 @@ function KaitenForm({
         Подключить Kaiten
       </button>
     </form>
+  );
+}
+function KaitenBoardPicker({
+  boards,
+  selectedBoardIds,
+  onChange,
+}: {
+  boards: Board[];
+  selectedBoardIds: number[];
+  onChange: (boardIds: number[]) => void;
+}) {
+  const [selectedSpaceId, setSelectedSpaceId] = useState<number>();
+  const spaceMap = new Map<number, string>();
+  for (const board of boards) {
+    const placements = board.spaces?.length
+      ? board.spaces
+      : board.spaceId != null
+        ? [{ id: board.spaceId, name: board.spaceName || `Пространство ${board.spaceId}` }]
+        : [];
+    for (const space of placements) spaceMap.set(space.id, space.name);
+  }
+  const spaces = [...spaceMap].map(([id, name]) => ({ id, name }))
+    .sort((left, right) => left.name.localeCompare(right.name, "ru"));
+  const activeSpaceId = spaces.some((space) => space.id === selectedSpaceId)
+    ? selectedSpaceId
+    : spaces[0]?.id;
+  const visibleBoards = boards.filter((board) =>
+    board.spaces?.length
+      ? board.spaces.some((space) => space.id === activeSpaceId)
+      : board.spaceId === activeSpaceId,
+  );
+  return (
+    <div className="kaiten-board-picker">
+      <label>
+        Пространство
+        <select
+          aria-label="Пространство Kaiten"
+          value={activeSpaceId ?? ""}
+          onChange={(event) => setSelectedSpaceId(Number(event.target.value))}
+        >
+          {!spaces.length && <option value="">Пространства не найдены</option>}
+          {spaces.map((space) => (
+            <option key={space.id} value={space.id}>{space.name}</option>
+          ))}
+        </select>
+      </label>
+      <div className="kaiten-board-list" aria-label="Доски пространства">
+        {visibleBoards.length ? visibleBoards.map((board) => (
+          <label className="check" key={board.key}>
+            <input
+              type="checkbox"
+              checked={selectedBoardIds.includes(board.id)}
+              onChange={(event) =>
+                onChange(
+                  event.target.checked
+                    ? [...new Set([...selectedBoardIds, board.id])]
+                    : selectedBoardIds.filter((id) => id !== board.id),
+                )
+              }
+            />
+            {board.name}
+            {(board.spaces?.length ?? 0) > 1 && <span className="muted">Общая доска</span>}
+          </label>
+        )) : <p className="muted">В этом пространстве нет досок.</p>}
+      </div>
+      {!!selectedBoardIds.length && (
+        <p className="muted">Выбрано досок для мониторинга: {selectedBoardIds.length}</p>
+      )}
+    </div>
   );
 }
 if (desktop) {
