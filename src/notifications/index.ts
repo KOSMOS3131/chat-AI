@@ -2,7 +2,7 @@ import { desktop } from "../platform";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { db, key } from "../database";
 import type { Account } from "../types";
-export async function notify(a: Account, id: string, title: string) {
+export async function notify(a: Account, id: string, title: string, cardId?: number) {
   const k = key(a.id, id);
   if (await db.notifications.get(k)) return;
   await db.notifications.add({
@@ -12,6 +12,7 @@ export async function notify(a: Account, id: string, title: string) {
     time: Date.now(),
     read: false,
     source: id,
+    cardId,
   });
   const options: Intl.DateTimeFormatOptions = {
     timeZone: a.profile.timezone,

@@ -135,6 +135,7 @@ export interface Notice {
   time: number;
   read: boolean;
   source: string;
+  cardId?: number;
 }
 export interface Cursor {
   key: string;

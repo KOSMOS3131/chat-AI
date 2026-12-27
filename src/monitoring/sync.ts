@@ -278,6 +278,7 @@ async function runSync(a: Account, force: boolean) {
                 a,
                 "overdue:" + c.id + ":" + c.due,
                 "Просроченная задача Kaiten",
+                c.id,
               );
             const before = old.get(c.id);
             if (
@@ -297,6 +298,7 @@ async function runSync(a: Account, force: boolean) {
                   ":" +
                   c.blocked,
                 "Изменена задача Kaiten",
+                c.id,
               );
           }
         }

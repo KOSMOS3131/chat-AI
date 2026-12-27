@@ -482,6 +482,10 @@ function App() {
       )
     );
   };
+  const activePlannerTasks = plannerTasks.filter((task) => {
+    if (task.state !== "created" || !task.createdCardId) return true;
+    return !cards.find((card) => card.id === task.createdCardId)?.done;
+  });
   const count = (p: string) =>
     p === "overdue"
       ? myTasks.filter(overdue).length
@@ -1367,7 +1371,7 @@ function App() {
                       {plannerCalendarCells.map((date, index) => {
                         if (!date) return <span className="planner-calendar-empty" key={"empty-" + index} />;
                         const key = localDayKey(date);
-                        const count = plannerTasks.filter((task) => task.due === key).length;
+                        const count = activePlannerTasks.filter((task) => task.due === key).length;
                         return <button key={key} className={"planner-day " + (plannerSelectedDay === key ? "selected" : "") + (count ? " has-tasks" : "")} onClick={() => setPlannerSelectedDay(key)} aria-label={`${date.toLocaleDateString("ru-RU")}, задач: ${count}`}>
                           <span>{date.getDate()}</span>{count > 0 && <small>{count}</small>}
                         </button>;
@@ -1376,8 +1380,8 @@ function App() {
                   </section>
                   <section className="panel">
                     <div className="panel-head"><div><h2>Задачи на {new Date(plannerSelectedDay + "T12:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}</h2><p>Задачи сохраняются локально. Импорт в Kaiten выполняется отдельно, после выбора доски и колонки.</p></div></div>
-                    {!plannerTasks.some((task) => task.due === plannerSelectedDay) && <div className="empty">На эту дату задач нет</div>}
-                    {plannerTasks.filter((task) => task.due === plannerSelectedDay).map((task) => {
+                    {!activePlannerTasks.some((task) => task.due === plannerSelectedDay) && <div className="empty">На эту дату задач нет</div>}
+                    {activePlannerTasks.filter((task) => task.due === plannerSelectedDay).map((task) => {
                       const card = task.createdCardId ? cards.find((item) => item.id === task.createdCardId) : undefined;
                       const boardName = boards.find((board) => board.id === task.boardId)?.name || "Доска недоступна";
                       return <div className="task planner-task" key={task.key}>
@@ -1390,8 +1394,11 @@ function App() {
                     })}
                     <div className="planner-unscheduled">
                       <h3>Без срока</h3>
-                      {!plannerTasks.some((task) => !task.due) && <p className="muted">Нет задач без срока</p>}
-                      {plannerTasks.filter((task) => !task.due).map((task) => <div className="task planner-task" key={task.key}><div><strong>{task.title}</strong><small>{boards.find((board) => board.id === task.boardId)?.name || "Доска не выбрана"}{task.remindAt ? " · напоминание " + fmt(task.remindAt) : ""}</small></div>{task.state === "draft" && <><button onClick={() => editPlannerTask(task)}>Изменить</button><button className="primary" disabled={busy || a.demo || !a.kaiten || !task.boardId || !task.columnId || !boards.some((board) => board.id === task.boardId)} onClick={() => void run(() => createPlannerTask(task))}>Импортировать в Kaiten</button></>}<button disabled={busy} onClick={() => void deletePlannerTask(task)}>Удалить</button></div>)}
+                      {!activePlannerTasks.some((task) => !task.due) && <p className="muted">Нет задач без срока</p>}
+                      {activePlannerTasks.filter((task) => !task.due).map((task) => {
+                        const card = task.createdCardId ? cards.find((item) => item.id === task.createdCardId) : undefined;
+                        return <div className="task planner-task" key={task.key}><div><strong>{task.title}</strong><small>{boards.find((board) => board.id === task.boardId)?.name || "Доска не выбрана"}{task.remindAt ? " · напоминание " + fmt(task.remindAt) : ""}</small>{card && taskLink(card)}</div>{task.state === "draft" && <><button onClick={() => editPlannerTask(task)}>Изменить</button><button className="primary" disabled={busy || a.demo || !a.kaiten || !task.boardId || !task.columnId || !boards.some((board) => board.id === task.boardId)} onClick={() => void run(() => createPlannerTask(task))}>Импортировать в Kaiten</button></>}<button disabled={busy} onClick={() => void deletePlannerTask(task)}>Удалить</button></div>;
+                      })}
                     </div>
                   </section>
                 </section>
@@ -2205,6 +2212,11 @@ function App() {
                       <div>
                         <strong>{n.title}</strong>
                         <small>{fmt(n.time)}</small>
+                        {(() => {
+                          const cardId = n.cardId ?? Number(n.source.match(/^(?:overdue|change):(\d+)/)?.[1]);
+                          const card = cards.find((item) => item.id === cardId);
+                          return card ? taskLink(card) : null;
+                        })()}
                       </div>
                       <span>{n.read ? "Прочитано" : "Новое"}</span>
                     </div>
