@@ -704,6 +704,35 @@ header {
   font-size: 11px;
   font-weight: 400;
 }
+.kaiten-selected-boards {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.kaiten-selected-boards h4 {
+  margin: 0;
+  font-size: 13px;
+}
+.kaiten-selected-boards ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kaiten-selected-boards li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+.kaiten-board-remove {
+  flex: 0 0 auto;
+  padding: 5px 9px;
+  font-size: 11px;
+}
 .form form {
   display: flex;
   flex-direction: column;

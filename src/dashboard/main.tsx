@@ -953,9 +953,19 @@ function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          {extension && (
+          {(extension || desktop) && (
             <>
-              {updateRelease && (
+              {desktop && desktopUpdate.ready && (
+                <button
+                  className="sidebar-update sidebar-bottom-update"
+                  disabled={busy || desktopUpdate.working}
+                  onClick={() => void desktopUpdate.install(true)}
+                  title={`Установить версию ${desktopUpdate.version}`}
+                >
+                  <Download size={13} /> Обновить до {desktopUpdate.version}
+                </button>
+              )}
+              {extension && updateRelease && (
                 <button
                   className="sidebar-update sidebar-bottom-update"
                   onClick={() => void chrome.tabs.create({ url: updateRelease.url })}
@@ -966,15 +976,27 @@ function App() {
               )}
               <button
                 className="sidebar-version-check"
-                disabled={updateBusy}
-                onClick={() => void checkForUpdates()}
+                disabled={desktop ? desktopUpdate.working || desktopUpdate.ready : updateBusy}
+                onClick={() =>
+                  desktop ? void desktopUpdate.checkUpdates() : void checkForUpdates()
+                }
               >
-                {updateBusy ? "Проверяем…" : "Проверить обновления"}
+                {desktop
+                  ? desktopUpdate.working
+                    ? "Проверяем…"
+                    : "Проверить обновления"
+                  : updateBusy
+                    ? "Проверяем…"
+                    : "Проверить обновления"}
               </button>
               <div className="sidebar-version">
-                Версия {chrome.runtime.getManifest().version}
+                Версия {desktop ? desktopUpdate.version || "…" : chrome.runtime.getManifest().version}
               </div>
-              {updateMessage && <div className="sidebar-update-message" role="status">{updateMessage}</div>}
+              {(desktop ? desktopUpdate.message : updateMessage) && (
+                <div className="sidebar-update-message" role="status">
+                  {desktop ? desktopUpdate.message : updateMessage}
+                </div>
+              )}
             </>
           )}
           <div className="sidebar-monitoring-status">
@@ -2772,9 +2794,29 @@ function KaitenBoardPicker({
           </label>
         )) : <p className="muted">В этом пространстве нет досок.</p>}
       </div>
-      {!!selectedBoardIds.length && (
-        <p className="muted">Выбрано досок для мониторинга: {selectedBoardIds.length}</p>
-      )}
+      <section className="kaiten-selected-boards" aria-label="Выбранные доски для мониторинга">
+        <h4>Выбранные доски ({selectedBoardIds.length})</h4>
+        {selectedBoardIds.length ? (
+          <ul>
+            {selectedBoardIds.map((boardId) => {
+              const board = boards.find((item) => item.id === boardId);
+              return (
+                <li key={boardId}>
+                  <span>{board?.name ?? `Доска ${boardId} (не найдена)`}</span>
+                  <button
+                    type="button"
+                    className="kaiten-board-remove"
+                    aria-label={`Убрать доску ${board?.name ?? boardId}`}
+                    onClick={() => onChange(selectedBoardIds.filter((id) => id !== boardId))}
+                  >
+                    Убрать
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : <p className="muted">Доски ещё не выбраны.</p>}
+      </section>
     </div>
   );
 }

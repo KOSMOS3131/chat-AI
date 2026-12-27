@@ -1,3 +1,7 @@
+# 0.1.28
+
+- Kaiten settings now show selected monitoring boards and let you remove them from the list.
+
 # 0.1.27
 
 - Moved the extension version and update controls to the bottom of the sidebar.
