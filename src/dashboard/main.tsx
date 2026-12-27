@@ -578,7 +578,9 @@ function App() {
   async function deletePlannerTask(task: PlannerTask) {
     const message = task.state === "creating"
       ? "Результат запроса в Kaiten не подтверждён. Удалите запись только после проверки доски, чтобы избежать повторной карточки. Удалить запись?"
-      : "Удалить задачу из планировщика?";
+      : task.state === "created"
+        ? "Удалить задачу из планировщика? Карточка, уже созданная в Kaiten, останется там."
+        : "Удалить задачу из планировщика?";
     if (await confirmAction(message)) await db.plannerTasks.delete(task.key);
     if (plannerEditingKey === task.key) setPlannerEditingKey("");
   }
@@ -1399,13 +1401,13 @@ function App() {
                         <div><strong>{task.title}</strong><small>{boardName}{task.remindAt ? " · напоминание " + fmt(task.remindAt) + (task.remindedAt ? " · отправлено" : "") : ""}{task.state === "created" ? " · создана в Kaiten" : task.state === "creating" ? " · результат запроса не подтверждён" : task.state === "error" ? " · ошибка: " + task.error : " · черновик"}</small>{card && taskLink(card)}</div>
                         {task.state === "draft" && <button className="primary" disabled={busy || a.demo || !a.kaiten || !task.boardId || !task.columnId || !boards.some((board) => board.id === task.boardId)} onClick={() => void run(() => createPlannerTask(task))}><Plus size={14} /> Импортировать в Kaiten</button>}
                         {task.state === "draft" && <button disabled={busy} onClick={() => editPlannerTask(task)}>Изменить</button>}
-                        {task.state !== "created" && <button disabled={busy} onClick={() => void deletePlannerTask(task)}>Удалить</button>}
+                        <button disabled={busy} onClick={() => void deletePlannerTask(task)}>Удалить</button>
                       </div>;
                     })}
                     <div className="planner-unscheduled">
                       <h3>Без срока</h3>
                       {!plannerTasks.some((task) => !task.due) && <p className="muted">Нет задач без срока</p>}
-                      {plannerTasks.filter((task) => !task.due).map((task) => <div className="task planner-task" key={task.key}><div><strong>{task.title}</strong><small>{boards.find((board) => board.id === task.boardId)?.name || "Доска не выбрана"}{task.remindAt ? " · напоминание " + fmt(task.remindAt) : ""}</small></div>{task.state === "draft" && <><button onClick={() => editPlannerTask(task)}>Изменить</button><button className="primary" disabled={busy || a.demo || !a.kaiten || !task.boardId || !task.columnId || !boards.some((board) => board.id === task.boardId)} onClick={() => void run(() => createPlannerTask(task))}>Импортировать в Kaiten</button></>}{task.state !== "created" && <button onClick={() => void deletePlannerTask(task)}>Удалить</button>}</div>)}
+                      {plannerTasks.filter((task) => !task.due).map((task) => <div className="task planner-task" key={task.key}><div><strong>{task.title}</strong><small>{boards.find((board) => board.id === task.boardId)?.name || "Доска не выбрана"}{task.remindAt ? " · напоминание " + fmt(task.remindAt) : ""}</small></div>{task.state === "draft" && <><button onClick={() => editPlannerTask(task)}>Изменить</button><button className="primary" disabled={busy || a.demo || !a.kaiten || !task.boardId || !task.columnId || !boards.some((board) => board.id === task.boardId)} onClick={() => void run(() => createPlannerTask(task))}>Импортировать в Kaiten</button></>}<button disabled={busy} onClick={() => void deletePlannerTask(task)}>Удалить</button></div>)}
                     </div>
                   </section>
                 </section>
