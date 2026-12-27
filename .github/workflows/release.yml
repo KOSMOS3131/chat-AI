@@ -83,6 +83,23 @@ jobs:
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
           retryAttempts: 2
+      - name: Point updater to the direct Windows download
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $manifestPath = Join-Path $env:RUNNER_TEMP "latest.json"
+          gh release download $env:RELEASE_TAG --pattern latest.json --dir $env:RUNNER_TEMP --repo $env:GITHUB_REPOSITORY
+          $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+          $installerUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/AI.Chat.Manager_$($manifest.version)_x64-setup.exe"
+          foreach ($platform in @("windows-x86_64", "windows-x86_64-nsis")) {
+            if ($manifest.platforms.$platform) {
+              $manifest.platforms.$platform.url = $installerUrl
+            }
+          }
+          $json = $manifest | ConvertTo-Json -Depth 10
+          [System.IO.File]::WriteAllText($manifestPath, $json, [System.Text.UTF8Encoding]::new($false))
+          gh release upload $env:RELEASE_TAG $manifestPath --clobber --repo $env:GITHUB_REPOSITORY
 
   publish:
     needs: [release, desktop]
@@ -96,6 +113,6 @@ jobs:
       - name: Validate Windows updater
         run: |
           gh release download "$RELEASE_TAG" --pattern latest.json
-          node -e "const p=require('./latest.json'); if ('v'+p.version!==process.env.RELEASE_TAG) throw Error('Version mismatch'); const platform=p.platforms?.['windows-x86_64']; if(!platform?.url || !platform.signature) throw Error('Missing signed Windows asset')"
+          node -e "const p=require('./latest.json'); if ('v'+p.version!==process.env.RELEASE_TAG) throw Error('Version mismatch'); const platform=p.platforms?.['windows-x86_64']; const prefix='https://github.com/'+process.env.GITHUB_REPOSITORY+'/releases/download/'+process.env.RELEASE_TAG+'/'; if(!platform?.url?.startsWith(prefix) || !platform.signature) throw Error('Missing signed direct Windows asset')"
       - name: Publish complete release
         run: gh release edit "$RELEASE_TAG" --title "$RELEASE_TAG ($(git rev-parse --short=7 HEAD))" --draft=false
