@@ -32,6 +32,7 @@ import {
   Plug,
   Menu,
   Check,
+  Rows3,
 } from "lucide-react";
 import { db, removeAccount } from "../database";
 import { demo } from "../database/demo";
@@ -145,6 +146,9 @@ function App() {
   const [search, setSearch] = useState("");
   const [messageLimit, setMessageLimit] = useState(100);
   const [cardLimit, setCardLimit] = useState(100);
+  const [taskView, setTaskView] = useState<"list" | "tiles">(() =>
+    localStorage.getItem("taskView") === "list" ? "list" : "tiles",
+  );
   const [days, setDays] = useState(1);
   const [chatFilter, setChatFilter] = useState("");
   const [focusedMessageKey, setFocusedMessageKey] = useState("");
@@ -204,7 +208,8 @@ function App() {
       const accountCards = db.cards.where("accountId").equals(id);
       if (page === "home")
         return accountCards.filter((card) => !!a && kaiten.isMyTask(a, card)).limit(5).toArray();
-      if (["tasks", "kaiten", "overdue"].includes(page))
+      if (page === "kaiten") return accountCards.toArray();
+      if (["tasks", "overdue"].includes(page))
         return accountCards.limit(cardLimit).toArray();
       if (["planner", "reports"].includes(page)) return accountCards.toArray();
       if (page === "notifications") {
@@ -304,6 +309,9 @@ function App() {
     { id: number; text: string }[]
   >([]);
   const [kaitenUsers, setKaitenUsers] = useState<kaiten.KaitenUser[]>([]);
+  const [kaitenTasks, setKaitenTasks] = useState<{ accountId: string; cards: Card[] }>();
+  const [kaitenTasksLoading, setKaitenTasksLoading] = useState(false);
+  const [kaitenTasksReload, setKaitenTasksReload] = useState(0);
   const [taskRole, setTaskRole] = useState<kaiten.TaskRole>("any");
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState("");
@@ -371,6 +379,30 @@ function App() {
       cancelled = true;
     };
   }, [a?.id, a?.kaiten, a?.demo]);
+  useEffect(() => {
+    if (page !== "kaiten" || !a || a.demo || !a.kaiten) return;
+    let cancelled = false;
+    setKaitenTasksLoading(true);
+    void (async () => {
+      try {
+        const token = await secret(a.id, "kaiten");
+        if (!token) throw new Error("Не удалось получить авторизацию Kaiten");
+        const userId = a.profile.kaitenId.trim() || String((await kaiten.currentUser(a, token)).id);
+        if (!a.profile.kaitenId.trim()) {
+          await db.accounts.update(a.id, { "profile.kaitenId": userId });
+        }
+        const latest = await kaiten.myActiveCards(a, token, userId);
+        if (cancelled) return;
+        setKaitenTasks({ accountId: a.id, cards: latest });
+        await db.cards.bulkPut(latest);
+      } catch {
+        if (!cancelled) setStatus("Не удалось загрузить личные задачи из Kaiten. Проверьте подключение и повторите обновление.");
+      } finally {
+        if (!cancelled) setKaitenTasksLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [page, a?.id, a?.kaiten, a?.demo, kaitenTasksReload]);
   useEffect(() => {
     if (extension && mode === "popup")
       void chrome.windows.getCurrent().then((w) => setWindowId(w.id));
@@ -546,7 +578,10 @@ function App() {
     setMessageLimit(100);
     setCardLimit(100);
   }
-  const myTasks = a ? cards.filter((card) => kaiten.isMyTask(a, card)) : [];
+  const visibleCardSource = page === "kaiten" && kaitenTasks?.accountId === id
+    ? kaitenTasks.cards
+    : cards;
+  const myTasks = a ? visibleCardSource.filter((card) => kaiten.isMyTask(a, card)) : [];
   const orderedTasks = extension ? [...myTasks].sort((a, b) =>
     Number(a.done) - Number(b.done) ||
     (Date.parse(a.due) || Infinity) - (Date.parse(b.due) || Infinity) ||
@@ -658,6 +693,32 @@ function App() {
     setPlannerEditingKey("");
     setPlannerBoardSearch("");
   }
+  async function addKaitenTaskToPlanner(card: Card) {
+    if (!a) return;
+    const existing = plannerTasks.find((task) => task.kaitenCardId === card.id);
+    if (existing) {
+      setPage("planner");
+      setPlannerView("all");
+      return;
+    }
+    const dueDate = card.due ? new Date(card.due) : undefined;
+    const task: PlannerTask = {
+      key: a.id + ":" + crypto.randomUUID(),
+      accountId: a.id,
+      id: crypto.randomUUID(),
+      kaitenCardId: card.id,
+      title: card.title,
+      description: card.description || "",
+      due: dueDate && !Number.isNaN(dueDate.getTime()) ? localDayKey(dueDate) : "",
+      boardId: card.boardId,
+      columnId: 0,
+      state: "draft",
+      updatedAt: Date.now(),
+    };
+    await db.plannerTasks.add(task);
+    setPage("planner");
+    setPlannerView("all");
+  }
   function editPlannerTask(task: PlannerTask) {
     setPlannerEditingKey(task.key);
     setPlannerTitle(task.title);
@@ -744,11 +805,11 @@ function App() {
     setBoardId(boards[0]?.id || 0);
     setColumnId(boards[0]?.columns[0]?.id || 0);
   }
-  const messageList = (list: Message[]) => (
-    <div className="message-list">
+  const messageList = (list: Message[], tiles = false) => (
+    <div className={"message-list" + (tiles ? " message-grid" : "")}>
       {list.length ? (
         list.map((m) => (
-          <article id={"message-" + m.key} className={"message" + (focusedMessageKey === m.key ? " message-focused" : "")} key={m.key}>
+          <article id={"message-" + m.key} className={"message" + (tiles ? " message-tile" : "") + (focusedMessageKey === m.key ? " message-focused" : "")} key={m.key}>
             <div className="avatar">{m.author.slice(0, 2).toUpperCase()}</div>
             <div className="message-body">
               <div className="message-meta">
@@ -1049,7 +1110,7 @@ function App() {
               >
                 <Icon size={17} />
                 <span>{label}</span>
-                {count(p) > 0 && p !== "messages" && <b>{count(p)}</b>}
+                {count(p) > 0 && p !== "messages" && <b aria-label={`${count(p)} задач`}>{count(p)}</b>}
               </button>
             </React.Fragment>
           ))}
@@ -1376,6 +1437,7 @@ function App() {
                       />
                     </div>
                     <span className="muted">{filtered.length} записей</span>
+                    {["questions", "assignments", "commitments"].includes(page) && <div className="task-view-switch" role="group" aria-label="Вид записей"><button className={taskView === "tiles" ? "selected" : ""} aria-pressed={taskView === "tiles"} onClick={() => { setTaskView("tiles"); localStorage.setItem("taskView", "tiles"); }}><LayoutGrid size={15} /> Плитки</button><button className={taskView === "list" ? "selected" : ""} aria-pressed={taskView === "list"} onClick={() => { setTaskView("list"); localStorage.setItem("taskView", "list"); }}><Rows3 size={15} /> Список</button></div>}
                     {page === "messages" && (
                       <label className="check">
                         <input
@@ -1397,7 +1459,7 @@ function App() {
                       сообщения с @-упоминаниями.
                     </p>
                   )}
-                  {messageList(filtered)}
+                  {messageList(filtered, ["questions", "assignments", "commitments"].includes(page) && taskView === "tiles")}
                   {messages.length >= messageLimit && (
                     <button className="text-button" onClick={() => setMessageLimit((limit) => limit + 100)}>
                       Загрузить ещё сообщения
@@ -1411,6 +1473,8 @@ function App() {
                     <p className="muted">Обновите синхронизацию с Kaiten для загрузки актуальных ответственных, участников и ссылок.</p>
                   )}
                   <div className="panel-head">
+                    {page === "kaiten" && <div className="tasks-heading"><div><h2>Kaiten</h2><p>Ваши активные карточки со всех доступных пространств и досок</p></div><button type="button" className="text-button" disabled={kaitenTasksLoading} onClick={() => setKaitenTasksReload((value) => value + 1)}><RefreshCw size={14} /> {kaitenTasksLoading ? "Загружаем…" : "Обновить"}</button></div>}
+                    {["tasks", "overdue"].includes(page) && <div className="tasks-heading"><div><h2>{page === "overdue" ? "Просроченные задачи" : "Мои задачи"} <span className="tasks-count">{page === "overdue" ? taskCounts.overdue : taskCounts.mine}</span></h2><p>{page === "overdue" ? "Задачи, срок которых уже прошёл" : "Активные задачи, где вы ответственный или участник"}</p></div><div className="task-view-switch" role="group" aria-label="Вид задач"><button className={taskView === "tiles" ? "selected" : ""} aria-pressed={taskView === "tiles"} onClick={() => { setTaskView("tiles"); localStorage.setItem("taskView", "tiles"); }}><LayoutGrid size={15} /> Плитки</button><button className={taskView === "list" ? "selected" : ""} aria-pressed={taskView === "list"} onClick={() => { setTaskView("list"); localStorage.setItem("taskView", "list"); }}><Rows3 size={15} /> Список</button></div></div>}
                     {extension && <div className="search"><Search size={18} /><input placeholder="Поиск по задачам" value={search} onChange={(e) => setSearch(e.target.value)} /></div>}
                     <select aria-label="Роль в задаче" value={taskRole} onChange={(e) => setTaskRole(e.target.value as kaiten.TaskRole)}>
                       <option value="any">Ответственный или участник</option>
@@ -1419,8 +1483,9 @@ function App() {
                     </select>
                   </div>
                   {visibleTasks.length === 0 && <div className="empty">Нет задач по выбранному фильтру</div>}
+                  <div className={["tasks", "overdue"].includes(page) && taskView === "tiles" ? "tasks-grid" : "tasks-list"}>
                   {visibleTasks.map((c) => (
-                      <div className="task" key={c.key}>
+                      <div className={"task " + (["tasks", "overdue"].includes(page) && taskView === "tiles" ? "task-tile" : "")} key={c.key}>
                         <span
                           className={"task-dot " + (overdue(c) ? "red" : "")}
                         />
@@ -1433,6 +1498,15 @@ function App() {
                           </small>
                           {taskLink(c)}
                         </div>
+                        {page === "kaiten" && (
+                          <button
+                            className={plannerTasks.some((task) => task.kaitenCardId === c.id) ? "" : "primary"}
+                            disabled={busy}
+                            onClick={() => void run(() => addKaitenTaskToPlanner(c))}
+                          >
+                            {plannerTasks.some((task) => task.kaitenCardId === c.id) ? "В плане" : "Добавить в план"}
+                          </button>
+                        )}
                         <button
                           onClick={() => {
                             setEdit(c);
@@ -1449,7 +1523,8 @@ function App() {
                         </button>
                       </div>
                     ))}
-                  {cards.length >= cardLimit && (
+                  </div>
+                  {page !== "kaiten" && cards.length >= cardLimit && (
                     <button className="text-button" onClick={() => setCardLimit((limit) => limit + 100)}>
                       Загрузить ещё задачи
                     </button>

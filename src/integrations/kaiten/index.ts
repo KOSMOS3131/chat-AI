@@ -136,6 +136,25 @@ export async function cards(
     if (page.length < 100) return result;
   }
 }
+export async function myActiveCards(a: Account, t: string, userId: string) {
+  if (!/^\d+$/.test(userId)) return [];
+  const result = new Map<number, Card>();
+  for (const filter of ["responsible_ids", "member_ids"]) {
+    for (let offset = 0; ; offset += 100) {
+      const page = await request<RawCard[]>(
+        base(a) + "/cards?" + filter + "=" + encodeURIComponent(userId) +
+          "&states=1,2&additional_card_fields=description&limit=100&offset=" + offset,
+        t,
+      );
+      for (const raw of page) {
+        const card = normalize(a, raw);
+        if (isMyTask(a, card)) result.set(card.id, card);
+      }
+      if (page.length < 100) break;
+    }
+  }
+  return [...result.values()];
+}
 export async function createCard(
   a: Account,
   t: string,
