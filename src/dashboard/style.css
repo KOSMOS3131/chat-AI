@@ -552,6 +552,89 @@ header {
 .message-actions {
   margin-top: 7px;
 }
+.meeting-summary-heading,
+.meeting-summary-filters,
+.meeting-summary-counts {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.meeting-summary-heading {
+  justify-content: space-between;
+  padding: 18px 20px 12px;
+}
+.meeting-summary-heading h2 {
+  margin: 0;
+}
+.meeting-summary-heading p {
+  max-width: 760px;
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.meeting-summary-filters {
+  padding: 0 20px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.meeting-category-filter {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.meeting-category-filter button {
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 11px;
+  cursor: pointer;
+}
+.meeting-category-filter button.selected {
+  color: var(--accent);
+  background: var(--panel);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 12%, transparent);
+}
+.meeting-summary-filters > label:not(.meeting-search) {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.meeting-summary-filters select {
+  min-width: 180px;
+}
+.meeting-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 220px;
+  margin-left: auto;
+  color: var(--muted);
+}
+.meeting-search input {
+  min-width: 0;
+}
+.meeting-summary-counts {
+  padding: 12px 20px 0;
+}
+.meeting-linked-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.meeting-linked-card .task-link {
+  color: var(--accent);
+}
 .message-jump {
   border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line));
   border-radius: 6px;

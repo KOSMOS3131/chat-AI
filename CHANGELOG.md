@@ -1,3 +1,9 @@
+# 0.1.41
+
+- Grouped navigation into work, sources, planning and tools, and system sections.
+- Combined questions, assignments, and commitments as filters in the shared follow-up view.
+- Clarified the Kaiten task list label.
+
 # 0.1.38
 
 - Kaiten task filters now include boards, columns, blocking, due dates, and priority.

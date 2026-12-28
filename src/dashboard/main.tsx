@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Video,
   ExternalLink,
   House,
   Inbox,
@@ -80,16 +81,14 @@ const extension = !desktop && !!globalThis.chrome?.runtime?.id;
 const installed = desktop || extension;
 const allSections = [
   ["home", "Главная", House],
+  ["meetings", "Поручения и договорённости", Video],
   ["mentions", "Мои упоминания", AtSign],
+  ["incidents", "Инциденты", TriangleAlert],
   ["messages", "Сообщения", MessageCircle],
-  ["questions", "Вопросы без ответа", Inbox],
-  ["assignments", "Поручения", ClipboardList],
-  ["commitments", "Мои обещания", CheckCircle2],
-  ["tasks", "Мои задачи", ListTodo],
+  ["tasks", "Мои задачи Kaiten", ListTodo],
   ["kaiten", "Kaiten", LayoutGrid],
   ["overdue", "Просроченные задачи", Clock],
   ["planner", "Планировщик", CalendarDays],
-  ["incidents", "Инциденты", TriangleAlert],
   ["assistant", "ИИ-помощник", Sparkles],
   ["reports", "Отчёты", BarChart3],
   ["notifications", "Уведомления", Bell],
@@ -151,6 +150,9 @@ function App() {
   );
   const [days, setDays] = useState(1);
   const [chatFilter, setChatFilter] = useState("");
+  const [meetingChat, setMeetingChat] = useState("all");
+  const [meetingDay, setMeetingDay] = useState("latest");
+  const [meetingCategory, setMeetingCategory] = useState("all");
   const [focusedMessageKey, setFocusedMessageKey] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [status, setStatus] = useState("");
@@ -195,6 +197,7 @@ function App() {
       if (page === "home") return history.reverse().limit(100).toArray();
       if (messageSections.includes(page))
         return history.reverse().limit(messageLimit).toArray();
+      if (page === "meetings") return history.toArray();
       if (page === "reports")
         return db.messages
           .where("[accountId+time]")
@@ -211,7 +214,7 @@ function App() {
       if (page === "kaiten") return accountCards.toArray();
       if (["tasks", "overdue"].includes(page))
         return accountCards.limit(cardLimit).toArray();
-      if (["planner", "reports"].includes(page)) return accountCards.toArray();
+      if (["planner", "reports", "meetings"].includes(page)) return accountCards.toArray();
       if (page === "notifications") {
         const notices = await db.notifications.where("accountId").equals(id).toArray();
         const ids = new Set(notices.map((notice) => notice.cardId).filter((cardId): cardId is number => cardId !== undefined));
@@ -220,11 +223,12 @@ function App() {
       return [];
     }, [id, page, cardLimit, a?.profile.kaitenId, a?.demo]) || [];
   const messageCounts = useLiveQuery(async () => {
-    const counts: Record<string, number> = { $total: 0 };
+    const counts: Record<string, number> = { $total: 0, $meeting: 0 };
     if (!id) return counts;
     await db.messages.where("accountId").equals(id).each((message) => {
       counts.$total++;
       if (message.resolved) return;
+      if (["questions", "assignments", "commitments"].some((category) => message.category.includes(category as Message["category"][number]))) counts.$meeting++;
       for (const category of message.category)
         counts[category] = (counts[category] || 0) + 1;
     });
@@ -265,6 +269,10 @@ function App() {
       () => db.boards.where("accountId").equals(id).toArray(),
       [id],
     ) || [];
+  const messageLinks = useLiveQuery(
+    () => db.links.where("accountId").equals(id).toArray(),
+    [id],
+  ) || [];
   const chats =
     useLiveQuery(
       async () =>
@@ -650,6 +658,7 @@ function App() {
     return !cards.find((card) => card.id === task.createdCardId)?.done;
   });
   const count = (p: string) => {
+    if (p === "meetings") return messageCounts.$meeting || 0;
     if (p === "overdue") return taskCounts.overdue;
     if (p === "kaiten" || p === "tasks") return taskCounts.mine;
     if (p === "planner")
@@ -657,6 +666,15 @@ function App() {
     if (p === "notifications") return notices.filter((n) => !n.read).length;
     return messageCounts[p] || 0;
   };
+  const meetingCategories = ["assignments", "questions", "commitments"];
+  const meetingItems = messages.filter((message) =>
+    message.category.some((category) => meetingCategories.includes(category)) &&
+    (meetingCategory === "all" || message.category.includes(meetingCategory as Message["category"][number])),
+  );
+  const meetingDays = [...new Set(meetingItems
+    .filter((message) => meetingChat === "all" || message.chatId === meetingChat)
+    .map((message) => localDayKey(new Date(message.time))))].sort().reverse();
+  const selectedMeetingDay = meetingDay === "latest" || !meetingDays.includes(meetingDay) ? meetingDays[0] : meetingDay;
   const filtered = messages
     .filter(
       (m) =>
@@ -664,7 +682,12 @@ function App() {
           ? !!a && !m.own && hasDirectMention(m.text, a.profile)
           : page === "messages"
             ? (!!chatFilter || (extension && !!search)) || (!!a && !m.own && hasDirectMention(m.text, a.profile))
-            : m.category.includes(page as never) && !m.resolved) &&
+            : page === "meetings"
+              ? meetingCategories.some((category) => m.category.includes(category as Message["category"][number])) &&
+                (meetingCategory === "all" || m.category.includes(meetingCategory as Message["category"][number])) &&
+                (meetingChat === "all" || m.chatId === meetingChat) &&
+                (!selectedMeetingDay || localDayKey(new Date(m.time)) === selectedMeetingDay)
+              : m.category.includes(page as never) && !m.resolved) &&
         (!extension || !chatFilter || m.chatId === chatFilter) &&
         (!unreadOnly || page !== "messages" || m.unread) &&
         (!search ||
@@ -869,6 +892,11 @@ function App() {
                 </span>
               </div>
               <div className="message-actions">
+                {page === "meetings" && (() => {
+                  const linked = messageLinks.find((link) => link.key === m.key && link.state === "created");
+                  const linkedCard = linked && cards.find((card) => card.id === linked.cardId);
+                  return linkedCard ? <span className="meeting-linked-card">Связано с Kaiten: {taskLink(linkedCard)}</span> : null;
+                })()}
                 {m.category.includes("questions") && !m.resolved && (
                   <button
                     className="message-jump"
@@ -1138,11 +1166,13 @@ function App() {
             AI Chat Manager<small>Рабочее пространство</small>
           </div>
         </div>
-        <div className="nav-caption">МОНИТОРИНГ</div>
         <nav>
           {sections.map(([p, label, Icon]) => (
             <React.Fragment key={p}>
-              {p === "assistant" && <div className="nav-caption">ИНСТРУМЕНТЫ</div>}
+              {p === "home" && <div className="nav-caption">РАБОТА</div>}
+              {p === "messages" && <div className="nav-caption">ИСТОЧНИКИ</div>}
+              {p === "planner" && <div className="nav-caption">ПЛАНИРОВАНИЕ И ИНСТРУМЕНТЫ</div>}
+              {p === "notifications" && <div className="nav-caption">СИСТЕМА</div>}
               <button
                 className={"nav-item " + (page === p ? "selected" : "")}
                 onClick={() => navigate(p)}
@@ -1456,6 +1486,42 @@ function App() {
                     </section>
                   </div>
                 </>
+              )}
+              {page === "meetings" && (
+                <section className="panel meeting-summary">
+                  <div className="meeting-summary-heading">
+                    <div>
+                      <h2>Поручения и договорённости</h2>
+                      <p>Выберите чат Телемоста и день, чтобы просмотреть найденные поручения, вопросы и обещания. Создание карточки Kaiten доступно отдельно для каждого сообщения.</p>
+                    </div>
+                    <span className="tasks-count">{filtered.length}</span>
+                  </div>
+                  <div className="meeting-summary-filters">
+                    <div className="meeting-category-filter" role="group" aria-label="Тип договорённости">
+                      <button type="button" className={meetingCategory === "all" ? "selected" : ""} aria-pressed={meetingCategory === "all"} onClick={() => { setMeetingCategory("all"); setMeetingDay("latest"); }}>Все</button>
+                      {meetingCategories.map((category) => <button type="button" key={category} className={meetingCategory === category ? "selected" : ""} aria-pressed={meetingCategory === category} onClick={() => { setMeetingCategory(category); setMeetingDay("latest"); }}>{category === "questions" ? "Вопросы" : category === "assignments" ? "Поручения" : "Обещания"}</button>)}
+                    </div>
+                    <label>Чат Телемоста
+                    <select value={meetingChat} onChange={(event) => { setMeetingChat(event.target.value); setMeetingDay("latest"); }}>
+                        <option value="all">Все чаты</option>
+                        {[...new Map(meetingItems.map((message) => [message.chatId, message.chatName])).entries()]
+                          .sort((left, right) => left[1].localeCompare(right[1], "ru"))
+                          .map(([chatId, chatName]) => <option value={chatId} key={chatId}>{chatName}</option>)}
+                      </select>
+                    </label>
+                    <label>День
+                      <select value={selectedMeetingDay || ""} onChange={(event) => setMeetingDay(event.target.value || "latest")}>
+                        {!meetingDays.length && <option value="">Нет итогов</option>}
+                        {meetingDays.map((day) => <option value={day} key={day}>{new Date(day + "T12:00:00").toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</option>)}
+                      </select>
+                    </label>
+                    <label className="meeting-search"><Search size={16} /><input aria-label="Поиск по итогам встречи" placeholder="Поиск по итогам" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+                  </div>
+                  {filtered.length > 0 && <div className="meeting-summary-counts">
+                    {meetingCategories.map((category) => <span className={"tag " + category} key={category}>{labels[category]}: {filtered.filter((message) => message.category.includes(category as Message["category"][number])).length}</span>)}
+                  </div>}
+                  {messageList(filtered)}
+                </section>
               )}
               {[
                 "messages",
