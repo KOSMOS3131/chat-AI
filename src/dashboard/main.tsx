@@ -649,14 +649,14 @@ function App() {
     if (task.state !== "created" || !task.createdCardId) return true;
     return !cards.find((card) => card.id === task.createdCardId)?.done;
   });
-  const count = (p: string) =>
-    p === "overdue"
-      ? taskCounts.overdue
-      : p === "notifications"
-        ? notices.filter((n) => !n.read).length
-        : p === "tasks"
-          ? taskCounts.mine
-          : messageCounts[p] || 0;
+  const count = (p: string) => {
+    if (p === "overdue") return taskCounts.overdue;
+    if (p === "kaiten" || p === "tasks") return taskCounts.mine;
+    if (p === "planner")
+      return activePlannerTasks.filter((task) => !task.completedAt).length;
+    if (p === "notifications") return notices.filter((n) => !n.read).length;
+    return messageCounts[p] || 0;
+  };
   const filtered = messages
     .filter(
       (m) =>
