@@ -653,7 +653,7 @@ function App() {
     if (p === "overdue") return taskCounts.overdue;
     if (p === "kaiten" || p === "tasks") return taskCounts.mine;
     if (p === "planner")
-      return activePlannerTasks.filter((task) => !task.completedAt).length;
+      return activePlannerTasks.length;
     if (p === "notifications") return notices.filter((n) => !n.read).length;
     return messageCounts[p] || 0;
   };
