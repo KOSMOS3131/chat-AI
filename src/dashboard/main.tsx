@@ -313,6 +313,25 @@ function App() {
   const [kaitenTasksLoading, setKaitenTasksLoading] = useState(false);
   const [kaitenTasksReload, setKaitenTasksReload] = useState(0);
   const [taskRole, setTaskRole] = useState<kaiten.TaskRole>("any");
+  const [kaitenBoardFilter, setKaitenBoardFilter] = useState("all");
+  const [kaitenColumnFilter, setKaitenColumnFilter] = useState("all");
+  const [kaitenCardFilter, setKaitenCardFilter] = useState("all");
+  const [showHiddenKaitenCards, setShowHiddenKaitenCards] = useState(false);
+  const [hiddenKaitenCardIds, setHiddenKaitenCardIds] = useState<number[]>([]);
+  useEffect(() => {
+    let hiddenIds: number[] = [];
+    try {
+      const saved = JSON.parse(id ? localStorage.getItem("hiddenKaitenCards:" + id) || "[]" : "[]");
+      if (Array.isArray(saved)) hiddenIds = saved.filter((value): value is number => Number.isInteger(value));
+    } catch {
+      // Ignore damaged local preferences and keep the card list visible.
+    }
+    setHiddenKaitenCardIds(hiddenIds);
+    setKaitenBoardFilter("all");
+    setKaitenColumnFilter("all");
+    setKaitenCardFilter("all");
+    setShowHiddenKaitenCards(false);
+  }, [id]);
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState("");
   const [templateName, setTemplateName] = useState("");
@@ -590,8 +609,28 @@ function App() {
   const visibleTasks = a ? orderedTasks.filter((card) =>
     kaiten.isMyTask(a, card, taskRole) &&
     (page !== "overdue" || overdue(card)) &&
+    (page !== "kaiten" || (kaitenBoardFilter === "all" || String(card.boardId) === kaitenBoardFilter)) &&
+    (page !== "kaiten" || (kaitenColumnFilter === "all" || String(card.columnId) === kaitenColumnFilter)) &&
+    (page !== "kaiten" || kaitenCardFilter === "all" ||
+      (kaitenCardFilter === "blocked" && card.blocked) ||
+      (kaitenCardFilter === "unblocked" && !card.blocked) ||
+      (kaitenCardFilter === "due" && !!card.due) ||
+      (kaitenCardFilter === "no-due" && !card.due) ||
+      (kaitenCardFilter === "urgent" && !!card.priority)) &&
+    (page !== "kaiten" || (showHiddenKaitenCards ? hiddenKaitenCardIds.includes(card.id) : !hiddenKaitenCardIds.includes(card.id))) &&
     (!extension || matchesCard(card))
   ) : [];
+  const kaitenFilterBoards = boards.filter((board) => orderedTasks.some((card) => card.boardId === board.id));
+  const kaitenFilterColumns = kaitenFilterBoards
+    .filter((board) => kaitenBoardFilter === "all" || String(board.id) === kaitenBoardFilter)
+    .flatMap((board) => board.columns);
+  function setKaitenCardHidden(cardId: number, hidden: boolean) {
+    const next = hidden
+      ? [...new Set([...hiddenKaitenCardIds, cardId])]
+      : hiddenKaitenCardIds.filter((id) => id !== cardId);
+    setHiddenKaitenCardIds(next);
+    localStorage.setItem("hiddenKaitenCards:" + id, JSON.stringify(next));
+  }
   const taskDataNeedsSync = !!a && !a.demo && !!a.kaiten && taskCounts.needsSync;
   const taskLink = (card: Card) => {
     const url = a && kaiten.cardUrl(a, card, boards.find((board) => board.id === card.boardId));
@@ -1481,6 +1520,27 @@ function App() {
                       <option value="responsible">Ответственный</option>
                       <option value="participant">Участник</option>
                     </select>
+                    {page === "kaiten" && <>
+                      <select aria-label="Доска Kaiten" value={kaitenBoardFilter} onChange={(event) => { setKaitenBoardFilter(event.target.value); setKaitenColumnFilter("all"); }}>
+                        <option value="all">Все доски</option>
+                        {kaitenFilterBoards.map((board) => <option key={board.id} value={String(board.id)}>{board.name}</option>)}
+                      </select>
+                      <select aria-label="Колонка Kaiten" value={kaitenColumnFilter} onChange={(event) => setKaitenColumnFilter(event.target.value)}>
+                        <option value="all">Все колонки</option>
+                        {kaitenFilterColumns.map((column, index) => <option key={`${column.id}-${index}`} value={String(column.id)}>{column.name}</option>)}
+                      </select>
+                      <select aria-label="Параметры карточки Kaiten" value={kaitenCardFilter} onChange={(event) => setKaitenCardFilter(event.target.value)}>
+                        <option value="all">Все карточки</option>
+                        <option value="blocked">Заблокированные</option>
+                        <option value="unblocked">Не заблокированные</option>
+                        <option value="due">Со сроком</option>
+                        <option value="no-due">Без срока</option>
+                        <option value="urgent">С высоким приоритетом</option>
+                      </select>
+                      {hiddenKaitenCardIds.length > 0 && <button type="button" className={showHiddenKaitenCards ? "selected" : "text-button"} onClick={() => setShowHiddenKaitenCards((shown) => !shown)}>
+                        {showHiddenKaitenCards ? "Скрытые задачи" : `Показать скрытые (${hiddenKaitenCardIds.length})`}
+                      </button>}
+                    </>}
                   </div>
                   {visibleTasks.length === 0 && <div className="empty">Нет задач по выбранному фильтру</div>}
                   <div className={["tasks", "overdue"].includes(page) && taskView === "tiles" ? "tasks-grid" : "tasks-list"}>
@@ -1499,13 +1559,18 @@ function App() {
                           {taskLink(c)}
                         </div>
                         {page === "kaiten" && (
-                          <button
-                            className={plannerTasks.some((task) => task.kaitenCardId === c.id) ? "" : "primary"}
-                            disabled={busy}
-                            onClick={() => void run(() => addKaitenTaskToPlanner(c))}
-                          >
-                            {plannerTasks.some((task) => task.kaitenCardId === c.id) ? "В плане" : "Добавить в план"}
-                          </button>
+                          <>
+                            {showHiddenKaitenCards ? <button type="button" onClick={() => setKaitenCardHidden(c.id, false)}>Вернуть</button> : <>
+                              <button
+                                className={plannerTasks.some((task) => task.kaitenCardId === c.id) ? "" : "primary"}
+                                disabled={busy}
+                                onClick={() => void run(() => addKaitenTaskToPlanner(c))}
+                              >
+                                {plannerTasks.some((task) => task.kaitenCardId === c.id) ? "В плане" : "Добавить в план"}
+                              </button>
+                              <button type="button" onClick={() => setKaitenCardHidden(c.id, true)}>Скрыть</button>
+                            </>}
+                          </>
                         )}
                         <button
                           onClick={() => {

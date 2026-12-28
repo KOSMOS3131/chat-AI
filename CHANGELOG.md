@@ -1,3 +1,8 @@
+# 0.1.38
+
+- Kaiten task filters now include boards, columns, blocking, due dates, and priority.
+- Kaiten tasks can be hidden locally and restored from the hidden tasks view.
+
 # 0.1.35
 
 - Added locally stored prompt templates to the AI assistant.
