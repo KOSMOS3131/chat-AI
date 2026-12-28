@@ -38,13 +38,21 @@ describe("core", () => {
     expect(result).not.toContain("My future task");
     expect(result).not.toContain("ordinary message");
   });
-  it("matches only explicit mentions of the configured login", () => {
-    const profile = { ...newAccount("test").profile, login: " @alex ", name: "Алексей" };
+  it("matches explicit mentions by login, name, or alias", () => {
+    const profile = {
+      ...newAccount("test").profile,
+      login: " @alex ",
+      name: "Алексей",
+      surname: "Петров",
+      aliases: "Alex, Alex P",
+    };
     for (const text of ["@alex, привет", "Привет, @ALEX.", "(@alex)"])
+      expect(hasDirectMention(text, profile)).toBe(true);
+    for (const text of ["@Алексей, привет", "@Алексей Петров", "@Alex P"])
       expect(hasDirectMention(text, profile)).toBe(true);
     for (const text of ["Алексей, привет", "@alexander", "@alex.test", "@other", "mail@alex", "mail@alex.ru"])
       expect(hasDirectMention(text, profile)).toBe(false);
-    expect(hasDirectMention("@alex", { ...profile, login: "" })).toBe(false);
+    expect(hasDirectMention("@alex", { ...profile, login: "", name: "", surname: "", aliases: "" })).toBe(false);
   });
   it("distinguishes confirmed and inferred mentions", () => {
     const p = { ...newAccount("test").profile, name: "Алексей", login: "alex" };

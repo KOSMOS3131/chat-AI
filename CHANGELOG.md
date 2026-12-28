@@ -1,3 +1,7 @@
+# 0.1.42
+
+- Telemost mentions are now detected by profile login, name, full name, or aliases.
+
 # 0.1.41
 
 - Grouped navigation into work, sources, planning and tools, and system sections.

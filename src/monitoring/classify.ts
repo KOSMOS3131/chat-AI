@@ -3,14 +3,23 @@ const escape = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export function hasDirectMention(text: string, profile: Profile): boolean {
-  const login = profile.login.trim().replace(/^@/, "");
-  if (!login) return false;
-  return new RegExp(
-    "(^|[^\\p{L}\\p{N}_.+@-])@" +
-      escape(login) +
-      "(?=$|[^\\p{L}\\p{N}_.@-]|\\.(?![\\p{L}\\p{N}_-]))",
-    "iu",
-  ).test(text);
+  const names = [
+    profile.login,
+    profile.name,
+    [profile.name, profile.surname].filter(Boolean).join(" "),
+    profile.aliases,
+  ]
+    .flatMap((value) => value.split(","))
+    .map((value) => value.trim().replace(/^@/, ""))
+    .filter(Boolean);
+  return names.some((name) =>
+    new RegExp(
+      "(^|[^\\p{L}\\p{N}_.+@-])@" +
+        escape(name) +
+        "(?=$|[^\\p{L}\\p{N}_.@-]|\\.(?![\\p{L}\\p{N}_-]))",
+      "iu",
+    ).test(text),
+  );
 }
 
 export function classify(
