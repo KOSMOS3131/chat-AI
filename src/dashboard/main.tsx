@@ -227,16 +227,19 @@ function App() {
   }, [id]) || {};
   const taskCounts = useLiveQuery(async () => {
     if (!a) return { mine: 0, overdue: 0, needsSync: false, total: 0 };
-    const all = db.cards.where("accountId").equals(id);
+    // Read the account's cards once, then use the same in-memory predicate as
+    // the task list. This keeps the sidebar count in sync with cards rendered
+    // on the Kaiten and My Tasks pages.
+    const all = await db.cards.where("accountId").equals(id).toArray();
     const mine = all.filter((card) => kaiten.isMyTask(a, card));
-    const needsSync = await all.filter((card) =>
-      !card.done && (card.responsibleId === undefined || card.participantIds === undefined),
-    ).count();
+    const needsSync = mine.some((card) =>
+      card.responsibleId === undefined || card.participantIds === undefined,
+    );
     return {
-      mine: await mine.count(),
-      overdue: await mine.filter(overdue).count(),
-      needsSync: needsSync > 0 || !a.profile.kaitenId.trim(),
-      total: await all.count(),
+      mine: mine.length,
+      overdue: mine.filter(overdue).length,
+      needsSync: needsSync || !a.profile.kaitenId.trim(),
+      total: all.length,
     };
   }, [id, a?.profile.kaitenId, a?.demo]) || { mine: 0, overdue: 0, needsSync: false, total: 0 };
   const notices =
