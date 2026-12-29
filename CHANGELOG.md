@@ -1,3 +1,9 @@
+# 0.1.44
+
+- Consolidated the Kaiten task navigation into one personal task section.
+- Sync all available Telemost chats automatically.
+- Limit Kaiten card sync to active cards where the current user is responsible or a participant.
+
 # 0.1.43
 
 - Automatically monitor newly available Telemost chats while preserving chat exclusions.

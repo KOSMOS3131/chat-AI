@@ -85,8 +85,7 @@ const allSections = [
   ["mentions", "Мои упоминания", AtSign],
   ["incidents", "Инциденты", TriangleAlert],
   ["messages", "Сообщения", MessageCircle],
-  ["tasks", "Мои задачи Kaiten", ListTodo],
-  ["kaiten", "Kaiten", LayoutGrid],
+  ["kaiten", "Мои задачи", ListTodo],
   ["overdue", "Просроченные задачи", Clock],
   ["planner", "Планировщик", CalendarDays],
   ["assistant", "ИИ-помощник", Sparkles],
@@ -211,7 +210,7 @@ function App() {
       const accountCards = db.cards.where("accountId").equals(id);
       if (page === "home")
         return accountCards.filter((card) => !!a && kaiten.isMyTask(a, card)).limit(5).toArray();
-      if (page === "kaiten") return accountCards.toArray();
+      if (page === "kaiten") return accountCards.filter((card) => !!a && kaiten.isMyTask(a, card)).toArray();
       if (["tasks", "overdue"].includes(page))
         return accountCards.limit(cardLimit).toArray();
       if (["planner", "reports", "meetings"].includes(page)) return accountCards.toArray();
@@ -421,7 +420,10 @@ function App() {
         const latest = await kaiten.myActiveCards(a, token, userId);
         if (cancelled) return;
         setKaitenTasks({ accountId: a.id, cards: latest });
-        await db.cards.bulkPut(latest);
+        await db.transaction("rw", db.cards, async () => {
+          await db.cards.where("accountId").equals(a.id).delete();
+          await db.cards.bulkPut(latest);
+        });
       } catch {
         if (!cancelled) setStatus("Не удалось загрузить личные задачи из Kaiten. Проверьте подключение и повторите обновление.");
       } finally {
@@ -707,16 +709,12 @@ function App() {
     if (!a) return;
     if (!granted) await grant(yandex.origin);
     const list = await yandex.chats(a, token);
-    const knownChats = await db.chats.where("accountId").equals(a.id).toArray();
-    const knownIds = new Set(knownChats.map((chat) => chat.id));
-    const chatIds = new Set(a.chatIds);
-    for (const chat of list) if (!knownIds.has(chat.id)) chatIds.add(chat.id);
     await setSecret(a.id, "yandex", token, expires);
     await db.chats.bulkPut(list);
     await db.cursors.delete(a.id + ":Телемост");
     await save({
       yandex: true,
-      chatIds: [...chatIds],
+      chatIds: list.map((chat) => chat.id),
       ...(setupRequired ? { setupCompleted: false } : {}),
     });
   }
@@ -1057,17 +1055,6 @@ function App() {
             <h3>Чаты Телемоста</h3>
             {chats.map((c) => (
               <label className="check" key={c.key}>
-                <input
-                  type="checkbox"
-                  checked={a.chatIds.includes(c.id)}
-                  onChange={(e) =>
-                    save({
-                      chatIds: e.target.checked
-                        ? [...a.chatIds, c.id]
-                        : a.chatIds.filter((x) => x !== c.id),
-                    })
-                  }
-                />
                 {c.name}
               </label>
             ))}
@@ -1448,7 +1435,7 @@ function App() {
                         </div>
                         <button
                           className="text-button"
-                          onClick={() => navigate("tasks")}
+                          onClick={() => navigate("kaiten")}
                         >
                           Все →
                         </button>
@@ -1828,17 +1815,6 @@ function App() {
                     <h3>Чаты для мониторинга</h3>
                     {chats.map((c) => (
                       <label className="check" key={c.key}>
-                        <input
-                          type="checkbox"
-                          checked={a.chatIds.includes(c.id)}
-                          onChange={(e) =>
-                            save({
-                              chatIds: e.target.checked
-                                ? [...a.chatIds, c.id]
-                                : a.chatIds.filter((x) => x !== c.id),
-                            })
-                          }
-                        />
                         {c.name}
                         {c.unread ? " · непрочитанные" : ""}
                       </label>

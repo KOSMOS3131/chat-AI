@@ -238,16 +238,9 @@ async function runSync(a: Account, force: boolean) {
           throw new ApiError(401);
         const t = authorization.token;
         const chats = await yandex.chats(a, t);
-        const knownChats = await db.chats
-          .where("accountId")
-          .equals(a.id)
-          .toArray();
-        const knownIds = new Set(knownChats.map((chat) => chat.id));
-        const selectedIds = new Set(a.chatIds);
-        for (const chat of chats)
-          if (!knownIds.has(chat.id)) selectedIds.add(chat.id);
-        if ([...selectedIds].some((id) => !a.chatIds.includes(id))) {
-          a = { ...a, chatIds: [...selectedIds] };
+        const chatIds = chats.map((chat) => chat.id);
+        if (chatIds.length !== a.chatIds.length || chatIds.some((id) => !a.chatIds.includes(id))) {
+          a = { ...a, chatIds };
           await db.accounts.update(a.id, { chatIds: a.chatIds });
         }
         const privateChats = await db.chats
@@ -281,7 +274,7 @@ async function runSync(a: Account, force: boolean) {
           });
         }
         await db.chats.bulkPut(chats);
-        for (const c of chats.filter((c) => a.chatIds.includes(c.id))) {
+        for (const c of chats) {
           await syncChat(a, c, t);
           await syncUnread(a, c, t);
         }
@@ -308,54 +301,42 @@ async function runSync(a: Account, force: boolean) {
         }
         const boards = await kaiten.boards(a, t);
         await db.boards.bulkPut(boards);
-        for (const b of boards.filter((b) => a.boardIds.includes(b.id))) {
-          const cards = await kaiten.cards(a, t, b.id, b.spaceId);
-          const previous = await db.cards
-            .where("accountId")
-            .equals(a.id)
-            .filter((c) => c.boardId === b.id)
-            .toArray();
-          const old = new Map(previous.map((c) => [c.id, c]));
-          await db.transaction("rw", db.cards, async () => {
-            await db.cards
-              .where("accountId")
-              .equals(a.id)
-              .filter((c) => c.boardId === b.id)
-              .delete();
-            await db.cards.bulkPut(cards);
-          });
-          for (const c of cards) {
-            // Board monitoring can include shared cards unrelated to this user.
-            // Only create task notifications for cards they own or participate in.
-            if (!kaiten.isMyTask(notificationAccount, c)) continue;
-            if (!c.done && c.due && Date.parse(c.due) < Date.now())
-              await notify(
-                a,
-                "overdue:" + c.id + ":" + c.due,
-                "Просроченная задача Kaiten",
-                c.id,
-              );
-            const before = old.get(c.id);
-            if (
-              before &&
-              (before.columnId !== c.columnId ||
-                before.due !== c.due ||
-                before.blocked !== c.blocked)
-            )
-              await notify(
-                a,
-                "change:" +
-                  c.id +
-                  ":" +
-                  c.columnId +
-                  ":" +
-                  c.due +
-                  ":" +
-                  c.blocked,
-                "Изменена задача Kaiten",
-                c.id,
-              );
-          }
+        const cards = await kaiten.myActiveCards(a, t, notificationAccount.profile.kaitenId);
+        const previous = await db.cards.where("accountId").equals(a.id).toArray();
+        const old = new Map(previous.map((c) => [c.id, c]));
+        await db.transaction("rw", db.cards, async () => {
+          await db.cards.where("accountId").equals(a.id).delete();
+          await db.cards.bulkPut(cards);
+        });
+        for (const c of cards) {
+          if (!kaiten.isMyTask(notificationAccount, c)) continue;
+          if (!c.done && c.due && Date.parse(c.due) < Date.now())
+            await notify(
+              a,
+              "overdue:" + c.id + ":" + c.due,
+              "Просроченная задача Kaiten",
+              c.id,
+            );
+          const before = old.get(c.id);
+          if (
+            before &&
+            (before.columnId !== c.columnId ||
+              before.due !== c.due ||
+              before.blocked !== c.blocked)
+          )
+            await notify(
+              a,
+              "change:" +
+                c.id +
+                ":" +
+                c.columnId +
+                ":" +
+                c.due +
+                ":" +
+                c.blocked,
+              "Изменена задача Kaiten",
+              c.id,
+            );
         }
       },
       force,

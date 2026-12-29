@@ -82,7 +82,7 @@ describe("core", () => {
     await removeAccount(id);
     expect(await db.messages.where("accountId").equals(id).count()).toBe(0);
   });
-  it("auto-selects newly discovered chats while preserving manual exclusions", async () => {
+  it("syncs every discovered Telemost chat, including previously excluded chats", async () => {
     const account = newAccount("telemost-auto-chats");
     account.yandex = true;
     account.enabled = true;
@@ -111,7 +111,8 @@ describe("core", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     await sync(account, true);
-    expect((await db.accounts.get(account.id))?.chatIds).toEqual(["selected", "new"]);
+    expect((await db.accounts.get(account.id))?.chatIds).toEqual(["selected", "excluded", "new"]);
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/chats/excluded/messages"))).toBe(true);
     expect(await db.chats.get(account.id + ":excluded")).toBeDefined();
     await removeAccount(account.id);
   });
