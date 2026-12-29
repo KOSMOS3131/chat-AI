@@ -295,7 +295,7 @@ function App() {
   const [plannerBoardSearch, setPlannerBoardSearch] = useState("");
   const [plannerMonth, setPlannerMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [plannerSelectedDay, setPlannerSelectedDay] = useState(() => localDayKey(new Date()));
-  const [plannerView, setPlannerView] = useState<"day" | "today" | "upcoming" | "unscheduled" | "all">("day");
+  const [plannerView, setPlannerView] = useState<"day" | "today" | "upcoming" | "unscheduled" | "all">("all");
   const plannerMonthOffset = (plannerMonth.getDay() + 6) % 7;
   const plannerCalendarCells: (Date | undefined)[] = [
     ...Array.from({ length: plannerMonthOffset }, () => undefined),
@@ -640,6 +640,12 @@ function App() {
     localStorage.setItem("hiddenKaitenCards:" + id, JSON.stringify(next));
   }
   const taskDataNeedsSync = !!a && !a.demo && !!a.kaiten && taskCounts.needsSync;
+  // The Kaiten page refreshes active cards directly from the API. Once that
+  // snapshot is available, use it for the task badges too so the count does
+  // not include older cards left in the local board cache.
+  const displayedMineCount = a && kaitenTasks?.accountId === a.id
+    ? kaitenTasks.cards.filter((card) => kaiten.isMyTask(a, card)).length
+    : taskCounts.mine;
   const taskLink = (card: Card) => {
     const url = a && kaiten.cardUrl(a, card, boards.find((board) => board.id === card.boardId));
     return (
@@ -660,7 +666,7 @@ function App() {
   const count = (p: string) => {
     if (p === "meetings") return messageCounts.$meeting || 0;
     if (p === "overdue") return taskCounts.overdue;
-    if (p === "kaiten" || p === "tasks") return taskCounts.mine;
+    if (p === "kaiten" || p === "tasks") return displayedMineCount;
     if (p === "planner")
       return activePlannerTasks.length;
     if (p === "notifications") return notices.filter((n) => !n.read).length;
@@ -701,11 +707,16 @@ function App() {
     if (!a) return;
     if (!granted) await grant(yandex.origin);
     const list = await yandex.chats(a, token);
+    const knownChats = await db.chats.where("accountId").equals(a.id).toArray();
+    const knownIds = new Set(knownChats.map((chat) => chat.id));
+    const chatIds = new Set(a.chatIds);
+    for (const chat of list) if (!knownIds.has(chat.id)) chatIds.add(chat.id);
     await setSecret(a.id, "yandex", token, expires);
     await db.chats.bulkPut(list);
     await db.cursors.delete(a.id + ":Телемост");
     await save({
       yandex: true,
+      chatIds: [...chatIds],
       ...(setupRequired ? { setupCompleted: false } : {}),
     });
   }
@@ -1579,7 +1590,7 @@ function App() {
                   )}
                   <div className="panel-head">
                     {page === "kaiten" && <div className="tasks-heading"><div><h2>Kaiten</h2><p>Ваши активные карточки со всех доступных пространств и досок</p></div><button type="button" className="text-button" disabled={kaitenTasksLoading} onClick={() => setKaitenTasksReload((value) => value + 1)}><RefreshCw size={14} /> {kaitenTasksLoading ? "Загружаем…" : "Обновить"}</button></div>}
-                    {["tasks", "overdue"].includes(page) && <div className="tasks-heading"><div><h2>{page === "overdue" ? "Просроченные задачи" : "Мои задачи"} <span className="tasks-count">{page === "overdue" ? taskCounts.overdue : taskCounts.mine}</span></h2><p>{page === "overdue" ? "Задачи, срок которых уже прошёл" : "Активные задачи, где вы ответственный или участник"}</p></div><div className="task-view-switch" role="group" aria-label="Вид задач"><button className={taskView === "tiles" ? "selected" : ""} aria-pressed={taskView === "tiles"} onClick={() => { setTaskView("tiles"); localStorage.setItem("taskView", "tiles"); }}><LayoutGrid size={15} /> Плитки</button><button className={taskView === "list" ? "selected" : ""} aria-pressed={taskView === "list"} onClick={() => { setTaskView("list"); localStorage.setItem("taskView", "list"); }}><Rows3 size={15} /> Список</button></div></div>}
+                    {["tasks", "overdue"].includes(page) && <div className="tasks-heading"><div><h2>{page === "overdue" ? "Просроченные задачи" : "Мои задачи"} <span className="tasks-count">{page === "overdue" ? taskCounts.overdue : displayedMineCount}</span></h2><p>{page === "overdue" ? "Задачи, срок которых уже прошёл" : "Активные задачи, где вы ответственный или участник"}</p></div><div className="task-view-switch" role="group" aria-label="Вид задач"><button className={taskView === "tiles" ? "selected" : ""} aria-pressed={taskView === "tiles"} onClick={() => { setTaskView("tiles"); localStorage.setItem("taskView", "tiles"); }}><LayoutGrid size={15} /> Плитки</button><button className={taskView === "list" ? "selected" : ""} aria-pressed={taskView === "list"} onClick={() => { setTaskView("list"); localStorage.setItem("taskView", "list"); }}><Rows3 size={15} /> Список</button></div></div>}
                     {extension && <div className="search"><Search size={18} /><input placeholder="Поиск по задачам" value={search} onChange={(e) => setSearch(e.target.value)} /></div>}
                     <select aria-label="Роль в задаче" value={taskRole} onChange={(e) => setTaskRole(e.target.value as kaiten.TaskRole)}>
                       <option value="any">Ответственный или участник</option>

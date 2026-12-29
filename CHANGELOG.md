@@ -1,3 +1,8 @@
+# 0.1.43
+
+- Automatically monitor newly available Telemost chats while preserving chat exclusions.
+- Include active Kaiten cards where the current user is responsible or a participant, including partial member responses.
+
 # 0.1.42
 
 - Telemost mentions are now detected by profile login, name, full name, or aliases.

@@ -238,6 +238,25 @@ describe("official API fixture contracts", () => {
       ),
     ).toBe(false);
   });
+  it("keeps responsible_id when members omit the responsible and trusts member_ids for partial members", async () => {
+    const account = newAccount("kaiten-partial-members");
+    account.kaiten = "https://test.kaiten.ru";
+    account.profile.kaitenId = "7";
+    const raw = { title: "Partial", board_id: 1, column_id: 2, state: 2 };
+    const mock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.searchParams.has("responsible_ids"))
+        return response([{ ...raw, id: 21, responsible_id: 7, members: [{ id: 8, type: 1 }] }]);
+      if (url.searchParams.has("member_ids"))
+        return response([{ ...raw, id: 22, responsible_id: 8, members: [{ id: 8, type: 2 }] }]);
+      return response([]);
+    });
+    vi.stubGlobal("fetch", mock);
+    const cards = await kaiten.myActiveCards(account, "token", "7");
+    expect(cards.map((card) => card.id)).toEqual([21, 22]);
+    expect(cards[0].responsibleId).toBe(7);
+    expect(cards[1].participantIds).toContain(7);
+  });
   it("encodes chat IDs, paginates chat list and normalizes thread replies", async () => {
     const account = newAccount("fixture");
     account.profile.yandexId = "me";

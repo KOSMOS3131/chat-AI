@@ -7,7 +7,8 @@ import { demo } from "../src/database/demo";
 import { csv, report } from "../src/reports";
 import { endpoint } from "../src/security";
 import { request, ApiError } from "../src/integrations/http";
-import { tick } from "../src/monitoring/sync";
+import { tick, sync } from "../src/monitoring/sync";
+import { setSecret } from "../src/security";
 import { answer } from "../src/ai";
 describe("core", () => {
   it("answers overdue questions with only overdue tasks assigned to this user", async () => {
@@ -80,6 +81,39 @@ describe("core", () => {
     expect(await db.messages.where("accountId").equals(id).count()).toBe(6);
     await removeAccount(id);
     expect(await db.messages.where("accountId").equals(id).count()).toBe(0);
+  });
+  it("auto-selects newly discovered chats while preserving manual exclusions", async () => {
+    const account = newAccount("telemost-auto-chats");
+    account.yandex = true;
+    account.enabled = true;
+    account.chatIds = ["selected"];
+    await db.accounts.add(account);
+    const sessionData: Record<string, unknown> = {};
+    vi.stubGlobal("chrome", { storage: { session: {
+      get: async (key: string) => ({ [key]: sessionData[key] }),
+      set: async (values: Record<string, unknown>) => Object.assign(sessionData, values),
+      remove: async (keys: string | string[]) => { for (const key of Array.isArray(keys) ? keys : [keys]) delete sessionData[key]; },
+    } } });
+    await setSecret(account.id, "yandex", "fixture-token");
+    await db.chats.bulkPut([
+      { key: account.id + ":selected", accountId: account.id, id: "selected", name: "Selected", type: "group", unread: false },
+      { key: account.id + ":excluded", accountId: account.id, id: "excluded", name: "Excluded", type: "group", unread: false },
+    ]);
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/chats"))
+        return new Response(JSON.stringify({ items: [
+          { id: "selected", name: "Selected", type: "group", is_unread: false },
+          { id: "excluded", name: "Excluded", type: "group", is_unread: false },
+          { id: "new", name: "New", type: "group", is_unread: false },
+        ] }), { status: 200 });
+      return new Response(JSON.stringify({ items: [] }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await sync(account, true);
+    expect((await db.accounts.get(account.id))?.chatIds).toEqual(["selected", "new"]);
+    expect(await db.chats.get(account.id + ":excluded")).toBeDefined();
+    await removeAccount(account.id);
   });
   it("delivers a planner reminder once even when monitoring is disabled", async () => {
     const account = newAccount("reminder-fixture");

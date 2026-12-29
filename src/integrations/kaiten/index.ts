@@ -31,9 +31,7 @@ const normalize = (a: Account, c: RawCard, spaceId?: number): Card => ({
   blocked: !!c.blocked,
   priority: c.asap ? 1 : 0,
   ownerId: c.owner_id,
-  responsibleId: c.members
-    ? (c.members.find((member) => member.type === 2)?.id ?? null)
-    : (c.responsible_id ?? null),
+  responsibleId: c.members?.find((member) => member.type === 2)?.id ?? c.responsible_id ?? null,
   participantIds: c.members?.filter((member) => member.type === 1).map((member) => member.id) ?? [],
   spaceId:
     c.board?.spaces?.find((space) => space.primary_path)?.id ??
@@ -148,6 +146,11 @@ export async function myActiveCards(a: Account, t: string, userId: string) {
       );
       for (const raw of page) {
         const card = normalize(a, raw);
+        // Kaiten's member_ids filter is authoritative when the response's
+        // members array is partial or omitted the matched user.
+        if (filter === "member_ids" && !card.participantIds?.includes(Number(userId))) {
+          card.participantIds = [...(card.participantIds ?? []), Number(userId)];
+        }
         if (isMyTask(a, card)) result.set(card.id, card);
       }
       if (page.length < 100) break;

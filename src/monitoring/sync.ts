@@ -238,6 +238,18 @@ async function runSync(a: Account, force: boolean) {
           throw new ApiError(401);
         const t = authorization.token;
         const chats = await yandex.chats(a, t);
+        const knownChats = await db.chats
+          .where("accountId")
+          .equals(a.id)
+          .toArray();
+        const knownIds = new Set(knownChats.map((chat) => chat.id));
+        const selectedIds = new Set(a.chatIds);
+        for (const chat of chats)
+          if (!knownIds.has(chat.id)) selectedIds.add(chat.id);
+        if ([...selectedIds].some((id) => !a.chatIds.includes(id))) {
+          a = { ...a, chatIds: [...selectedIds] };
+          await db.accounts.update(a.id, { chatIds: a.chatIds });
+        }
         const privateChats = await db.chats
           .where("accountId")
           .equals(a.id)
