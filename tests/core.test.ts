@@ -7,7 +7,7 @@ import { demo } from "../src/database/demo";
 import { csv, report } from "../src/reports";
 import { endpoint } from "../src/security";
 import { request, ApiError } from "../src/integrations/http";
-import { tick, sync } from "../src/monitoring/sync";
+import { tick, sync, syncMessages } from "../src/monitoring/sync";
 import { setSecret } from "../src/security";
 import { answer } from "../src/ai";
 describe("core", () => {
@@ -82,7 +82,7 @@ describe("core", () => {
     await removeAccount(id);
     expect(await db.messages.where("accountId").equals(id).count()).toBe(0);
   });
-  it("does not persist Telemost data through background sync", async () => {
+  it("syncs Telemost chats through per-chat cursors", async () => {
     const account = newAccount("telemost-auto-chats");
     account.yandex = true;
     account.enabled = true;
@@ -110,11 +110,12 @@ describe("core", () => {
       return new Response(JSON.stringify({ items: [] }), { status: 200 });
     });
     vi.stubGlobal("fetch", fetchMock);
-    await sync(account, true);
+    await syncMessages(account, true);
     expect((await db.accounts.get(account.id))?.chatIds).toEqual(["selected"]);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(await db.chats.get(account.id + ":excluded")).toBeDefined();
-    expect(await db.chats.get(account.id + ":new")).toBeUndefined();
+    expect(await db.chats.get(account.id + ":new")).toBeDefined();
+    expect(await db.cursors.where("accountId").equals(account.id).count()).toBe(4);
     expect(await db.messages.where("accountId").equals(account.id).count()).toBe(0);
     await removeAccount(account.id);
   });

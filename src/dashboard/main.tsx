@@ -75,7 +75,7 @@ import { badge } from "../notifications";
 import { classify, hasDirectMention } from "../monitoring/classify";
 import { desktop, platformStorage, openExternal, confirmAction } from "../platform";
 import { useDesktopUpdates } from "../platform/updates";
-import { awaitSync, tick } from "../monitoring/sync";
+import { awaitSync, syncMessages, tick } from "../monitoring/sync";
 import "./style.css";
 const mode = document.body.dataset.mode || "index";
 const extension = !desktop && !!globalThis.chrome?.runtime?.id;
@@ -298,35 +298,18 @@ function App() {
     setStatus("");
     const newMessages: Message[] = [];
     const newCards: Card[] = [];
-    const issues: string[] = [];
     try {
       if (account.yandex) {
-        const authorization = await yandexAuthorization(account.id);
-        if (!authorization || (authorization.expires && authorization.expires <= Date.now()))
-          throw new Error("Истекла авторизация Telemost");
-        const chatList = await yandex.chats(account, authorization.token, account.includePrivateChats);
+        await syncMessages(account, true);
+        const [chatList, storedMessages, telemostCursor] = await Promise.all([
+          db.chats.where("accountId").equals(account.id).toArray(),
+          db.messages.where("accountId").equals(account.id).toArray(),
+          db.cursors.get(account.id + ":Телемост"),
+        ]);
         setOnlineChats(chatList);
-        setOnlineProgress(8);
-        for (const [chatIndex, chat] of chatList.entries()) {
-          let cursor: string | undefined;
-          let pageIndex = 0;
-          while (true) {
-            try {
-              const page = await yandex.history(account, chat, authorization.token, cursor);
-              newMessages.push(...page.messages.filter((message) => message.time >= Date.now() - account.retention * 86400000));
-              cursor = page.cursor;
-              pageIndex++;
-              const withinChat = Math.min(0.95, 1 - 1 / (1 + pageIndex));
-              setOnlineProgress(8 + Math.round(77 * (chatIndex + withinChat) / Math.max(1, chatList.length)));
-              if (!cursor || page.messages.some((message) => message.time < Date.now() - account.retention * 86400000)) break;
-            } catch (error) {
-              issues.push(`Telemost, чат «${chat.name}»: ${error instanceof Error ? error.message : "ошибка загрузки"}`);
-              break;
-            }
-          }
-          setOnlineProgress(8 + Math.round(77 * (chatIndex + 1) / Math.max(1, chatList.length)));
-        }
-        if (!chatList.length) setOnlineProgress(85);
+        newMessages.push(...storedMessages);
+        setOnlineProgress(85);
+        if (telemostCursor?.error) setStatus(telemostCursor.error);
       }
       if (account.kaiten) {
         if (!account.yandex) setOnlineProgress(85);
@@ -344,11 +327,18 @@ function App() {
         newCards.push(...latestCards);
       }
       newMessages.sort((left, right) => right.time - left.time);
-      setOnlineMessages(newMessages);
+      const savedMessages = await db.messages
+        .where("accountId")
+        .equals(account.id)
+        .toArray();
+      const savedByKey = new Map(savedMessages.map((message) => [message.key, message]));
+      setOnlineMessages(newMessages.map((message) => {
+        const saved = savedByKey.get(message.key);
+        return saved ? { ...message, resolved: saved.resolved } : message;
+      }));
       setOnlineCards(newCards);
       setKaitenTasks({ accountId: account.id, cards: newCards });
       setOnlineProgress(100);
-      if (issues.length) setStatus(`Часть данных не загрузилась: ${issues.slice(0, 3).join("; ")}`);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Не удалось загрузить данные онлайн");
     } finally {
@@ -370,6 +360,30 @@ function App() {
       ]);
     }
   }, [a?.id]);
+  useEffect(() => {
+    if (!desktop || !a || a.demo || !a.yandex || !a.enabled) return;
+    let running = false;
+    const refreshMessages = async () => {
+      if (running) return;
+      running = true;
+      try {
+        await syncMessages(a);
+        const [storedMessages, telemostCursor] = await Promise.all([
+          db.messages.where("accountId").equals(a.id).toArray(),
+          db.cursors.get(a.id + ":Телемост"),
+        ]);
+        setOnlineMessages((current) => [
+          ...current.filter((message) => message.accountId !== a.id),
+          ...storedMessages,
+        ]);
+        if (telemostCursor?.error) setStatus(telemostCursor.error);
+      } finally {
+        running = false;
+      }
+    };
+    const timer = window.setInterval(() => void refreshMessages(), 60000);
+    return () => window.clearInterval(timer);
+  }, [a?.id, a?.enabled, a?.interval, a?.yandex]);
   useEffect(() => {
     let hiddenIds: number[] = [];
     try {
@@ -952,9 +966,11 @@ function App() {
                 }}>Сообщения чата</button>}
                 <button
                   className="text-button"
-                  onClick={() =>
-                    setOnlineMessages((current) => current.map((item) => item.key === m.key ? { ...item, resolved: !item.resolved } : item))
-                  }
+                  onClick={() => {
+                    const resolved = !m.resolved;
+                    void db.messages.put({ ...m, resolved });
+                    setOnlineMessages((current) => current.map((item) => item.key === m.key ? { ...item, resolved } : item));
+                  }}
                 >
                   {m.resolved ? "Вернуть в работу" : "Отметить решённым"}
                 </button>

@@ -1,3 +1,8 @@
+# 0.1.48
+
+- Automatically sync Telemost messages on the configured monitoring interval using saved per-chat cursors.
+- Keep locally resolved messages resolved after sync and manual refresh.
+
 # 0.1.45
 
 - Added account switching in the top bar while keeping the sidebar focused on navigation.

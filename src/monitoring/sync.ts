@@ -53,7 +53,7 @@ async function service(
     });
   }
 }
-async function syncChat(a: Account, c: Chat, t: string, threadId?: string) {
+async function syncChat(a: Account, c: Chat, t: string, threadId?: string, allowAutomation = true) {
   const cursorKey = key(
     a.id,
     "chat:" + c.id + (threadId ? ":" + threadId : ""),
@@ -75,6 +75,7 @@ async function syncChat(a: Account, c: Chat, t: string, threadId?: string) {
       const currentAccount = await db.accounts.get(a.id);
       const rule = currentAccount?.automation;
       if (
+        allowAutomation &&
         !globalThis.chrome?.runtime?.id &&
         !old &&
         rule?.enabled &&
@@ -144,7 +145,7 @@ async function syncChat(a: Account, c: Chat, t: string, threadId?: string) {
           page.messages.map((m) => m.threadId).filter((x): x is string => !!x),
         ),
       ];
-      for (const thread of threads) await syncChat(a, c, t, thread);
+      for (const thread of threads) await syncChat(a, c, t, thread, allowAutomation);
     }
     cursor = page.messages.some((m) => m.time < threshold)
       ? undefined
@@ -181,6 +182,35 @@ async function syncUnread(a: Account, c: Chat, t: string) {
     .modify((m) => {
       m.unread = ids.has(m.key);
     });
+}
+async function runMessageSync(a: Account, force: boolean) {
+  const current = await db.accounts.get(a.id);
+  if (!current || (!force && !current.enabled) || !current.yandex) return;
+  await service(a, "Телемост", async () => {
+    const authorization = await yandexAuthorization(a.id);
+    if (!authorization || (authorization.expires && authorization.expires <= Date.now()))
+      throw new ApiError(401);
+    const chats = await yandex.chats(current, authorization.token, current.includePrivateChats);
+    await db.chats.bulkPut(chats);
+    for (const chat of chats) {
+      // The first sync walks back through retained history. Later runs normally
+      // fetch only the recent overlap and any pages newer than the saved cursor.
+      for (let batch = 0; batch < 100; batch++) {
+        const cursorKey = key(a.id, "chat:" + chat.id);
+        const before = (await db.cursors.get(cursorKey))?.cursor;
+        await syncChat(current, chat, authorization.token, undefined, false);
+        const after = (await db.cursors.get(cursorKey))?.cursor;
+        if (!after || after === before) break;
+      }
+    }
+  }, force);
+}
+export function syncMessages(a: Account, force = false): Promise<void> {
+  const existing = active.get(a.id);
+  if (existing) return existing;
+  const task = runMessageSync(a, force).finally(() => active.delete(a.id));
+  active.set(a.id, task);
+  return task;
 }
 export function sync(a: Account, force = false): Promise<void> {
   void a;
