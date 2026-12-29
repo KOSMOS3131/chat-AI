@@ -144,6 +144,7 @@ function App() {
   const [theme, setTheme] = useState(localStorage.getItem("theme") || "light");
   const [search, setSearch] = useState("");
   const [messageLimit, setMessageLimit] = useState(100);
+  const [messageLoadProgress, setMessageLoadProgress] = useState<number | null>(null);
   const [cardLimit, setCardLimit] = useState(100);
   const [taskView, setTaskView] = useState<"list" | "tiles">(() =>
     localStorage.getItem("taskView") === "list" ? "list" : "tiles",
@@ -201,6 +202,19 @@ function App() {
     }
     return counts;
   })();
+  const accountMessageTotal = onlineMessages.filter((message) => message.accountId === id).length;
+  async function loadAllMessages() {
+    if (messageLoadProgress !== null || messageLimit >= accountMessageTotal) return;
+    let limit = messageLimit;
+    setMessageLoadProgress(Math.min(100, Math.round((limit / Math.max(1, accountMessageTotal)) * 100)));
+    while (limit < accountMessageTotal) {
+      limit = Math.min(accountMessageTotal, limit + 500);
+      setMessageLimit(limit);
+      setMessageLoadProgress(Math.round((limit / Math.max(1, accountMessageTotal)) * 100));
+      if (limit < accountMessageTotal) await new Promise<void>((resolve) => window.setTimeout(resolve, 16));
+    }
+    setMessageLoadProgress(null);
+  }
   const taskCounts = (() => {
     if (!a) return { mine: 0, overdue: 0, needsSync: false, total: 0 };
     const all = cards;
@@ -1610,9 +1624,9 @@ function App() {
                     </p>
                   )}
                   {messageList(filtered, ["questions", "assignments", "commitments"].includes(page) && taskView === "tiles")}
-                  {messages.length >= messageLimit && (
-                    <button className="text-button" onClick={() => setMessageLimit((limit) => limit + 100)}>
-                      Загрузить ещё сообщения
+                  {messages.length >= messageLimit && messageLimit < accountMessageTotal && (
+                    <button className="text-button" disabled={messageLoadProgress !== null} onClick={() => void loadAllMessages()}>
+                      {messageLoadProgress === null ? "Загрузить ещё сообщения" : `Загрузка сообщений: ${messageLoadProgress}%`}
                     </button>
                   )}
                 </section>
