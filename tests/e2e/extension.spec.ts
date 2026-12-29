@@ -185,7 +185,7 @@ test("MV3 required authorization and demo workflow", async ({}, testInfo) => {
     );
     await page
       .locator("nav")
-      .getByRole("button", { name: "Kaiten", exact: true })
+      .getByRole("button", { name: /Мои задачи/ })
       .click();
     await expect(
       page.getByText("Чужая карточка", { exact: true }),
@@ -312,6 +312,11 @@ test("MV3 required authorization and demo workflow", async ({}, testInfo) => {
           headers.get("Authorization") === "Bearer fixture-token"
         )
           return Response.json([]);
+        if (
+          url.pathname.endsWith("/cards") &&
+          headers.get("Authorization") === "Bearer fixture-token"
+        )
+          return Response.json([]);
         return Response.json({}, { status: 401 });
       };
     });
@@ -362,7 +367,7 @@ test("MV3 required authorization and demo workflow", async ({}, testInfo) => {
       restoredPage.getByText("Нужна повторная авторизация (HTTP 401)", {
         exact: true,
       }),
-    ).toBeVisible();
+    ).toHaveCount(2);
     await restoredPage
       .getByRole("button", { name: "Интеграции", exact: true })
       .click();

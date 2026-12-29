@@ -665,12 +665,13 @@ function App() {
     if (task.state !== "created" || !task.createdCardId) return true;
     return !cards.find((card) => card.id === task.createdCardId)?.done;
   });
+  const plannerSidebarCount = activePlannerTasks.filter((task) => !task.completedAt).length;
   const count = (p: string) => {
     if (p === "meetings") return messageCounts.$meeting || 0;
     if (p === "overdue") return taskCounts.overdue;
     if (p === "kaiten" || p === "tasks") return displayedMineCount;
     if (p === "planner")
-      return activePlannerTasks.length;
+      return plannerSidebarCount;
     if (p === "notifications") return notices.filter((n) => !n.read).length;
     return messageCounts[p] || 0;
   };
@@ -1250,6 +1251,20 @@ function App() {
             <strong>{sections.find((s) => s[0] === page)?.[1]}</strong>
           </div>
           <div className="header-actions">
+            {availableAccounts.length > 1 && (
+              <select
+                className="account-picker"
+                aria-label="Аккаунт"
+                value={a?.id || ""}
+                onChange={(event) => switchAccount(event.target.value)}
+              >
+                {availableAccounts.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.demo ? "Демо-режим" : account.profile.name || account.name || "Профиль"}
+                  </option>
+                ))}
+              </select>
+            )}
             <button
               className="icon"
               title="Тема"
@@ -1812,13 +1827,6 @@ function App() {
                         />
                       </>
                     )}
-                    <h3>Чаты для мониторинга</h3>
-                    {chats.map((c) => (
-                      <label className="check" key={c.key}>
-                        {c.name}
-                        {c.unread ? " · непрочитанные" : ""}
-                      </label>
-                    ))}
                   </section>
                   <section className="panel form">
                     <h2>Kaiten</h2>

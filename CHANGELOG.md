@@ -1,3 +1,9 @@
+# 0.1.45
+
+- Added account switching in the top bar while keeping the sidebar focused on navigation.
+- Planner navigation counts only unfinished tasks.
+- Removed the duplicate monitored-chat list from settings.
+
 # 0.1.44
 
 - Consolidated the Kaiten task navigation into one personal task section.
