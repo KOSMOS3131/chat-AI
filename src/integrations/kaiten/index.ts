@@ -203,18 +203,15 @@ export async function createCard(
     }),
   });
   const card = normalize(a, raw);
-  await db.transaction("rw", db.links, db.cards, async () => {
-    await db.links.put({
-      key: m.key,
-      accountId: a.id,
-      cardId: card.id,
-      state: "created",
-    });
-    await db.cards.put(card);
+  await db.links.put({
+    key: m.key,
+    accountId: a.id,
+    cardId: card.id,
+    state: "created",
   });
   return card;
 }
-export async function createPlannerCard(a: Account, t: string, task: PlannerTask) {
+export async function createPlannerCard(a: Account, t: string, task: PlannerTask, board?: Board) {
   const raw = await request<RawCard>(base(a) + "/cards", t, "Bearer", {
     method: "POST",
     body: JSON.stringify({
@@ -227,7 +224,6 @@ export async function createPlannerCard(a: Account, t: string, task: PlannerTask
       ...(task.due ? { due_date: new Date(task.due).toISOString() } : {}),
     }),
   });
-  const board = await db.boards.get(key(a.id, task.boardId));
   return normalize(a, raw, board?.spaceId);
 }
 export async function updateCard(
@@ -249,7 +245,6 @@ export async function updateCard(
       body: JSON.stringify(patch),
     }),
   );
-  await db.cards.put(c);
   return c;
 }
 export async function comments(a: Account, t: string, id: number) {

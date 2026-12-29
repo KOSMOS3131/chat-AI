@@ -417,7 +417,7 @@ describe("official API fixture contracts", () => {
       state: 1,
     }));
     vi.stubGlobal("fetch", mock);
-    const card = await kaiten.createPlannerCard(a, "token", task);
+    const card = await kaiten.createPlannerCard(a, "token", task, { key: a.id + ":9", accountId: a.id, id: 9, name: "Team", spaceId: 5, columns: [] });
     expect(card).toMatchObject({ id: 43, boardId: 9, columnId: 17, spaceId: 5 });
     expect(JSON.parse(mock.mock.calls[0][1].body)).toMatchObject({
       title: task.title,

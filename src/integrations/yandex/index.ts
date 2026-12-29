@@ -31,7 +31,7 @@ export function isShortMeetingChat(name: string) {
     name.trim(),
   );
 }
-export async function chats(account: Account, token: string) {
+export async function chats(account: Account, token: string, includePrivate = false) {
   const items: Chat[] = [];
   let cursor = "";
   do {
@@ -46,7 +46,7 @@ export async function chats(account: Account, token: string) {
       ...page.items
         .filter(
           (c) =>
-            c.type !== "private" &&
+            (includePrivate || c.type !== "private") &&
             !isShortMeetingChat(c.name || ""),
         )
         .map((c) => ({

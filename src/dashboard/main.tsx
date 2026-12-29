@@ -53,6 +53,7 @@ import {
   clearServiceSecret,
   secret,
   setRememberAuthorization,
+  yandexAuthorization,
 } from "../security";
 import {
   saveVault,
@@ -74,7 +75,7 @@ import { badge } from "../notifications";
 import { classify, hasDirectMention } from "../monitoring/classify";
 import { desktop, platformStorage, openExternal, confirmAction } from "../platform";
 import { useDesktopUpdates } from "../platform/updates";
-import { sync as syncAccount, awaitSync, tick } from "../monitoring/sync";
+import { awaitSync, tick } from "../monitoring/sync";
 import "./style.css";
 const mode = document.body.dataset.mode || "index";
 const extension = !desktop && !!globalThis.chrome?.runtime?.id;
@@ -156,6 +157,11 @@ function App() {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [onlineMessages, setOnlineMessages] = useState<Message[]>([]);
+  const [onlineCards, setOnlineCards] = useState<Card[]>([]);
+  const [onlineBoards, setOnlineBoards] = useState<Board[]>([]);
+  const [onlineChats, setOnlineChats] = useState<import("../types").Chat[]>([]);
+  const [onlineProgress, setOnlineProgress] = useState<number | null>(null);
   const desktopUpdate = useDesktopUpdates(busy);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateMessage, setUpdateMessage] = useState("");
@@ -179,66 +185,25 @@ function App() {
     [id],
     false,
   );
-  const messageSections = [
-    "messages",
-    "mentions",
-    "questions",
-    "assignments",
-    "commitments",
-    "incidents",
-  ];
-  const messages =
-    useLiveQuery(async () => {
-      if (!id) return [];
-      const history = db.messages
-        .where("[accountId+time]")
-        .between([id, 0], [id, Infinity]);
-      if (page === "home") return history.reverse().limit(100).toArray();
-      if (messageSections.includes(page))
-        return history.reverse().limit(messageLimit).toArray();
-      if (page === "meetings") return history.toArray();
-      if (page === "reports")
-        return db.messages
-          .where("[accountId+time]")
-          .between([id, Date.now() - days * 86400000], [id, Infinity])
-          .toArray();
-      return [];
-    }, [id, page, messageLimit, days]) || [];
-  const cards =
-    useLiveQuery(async () => {
-      if (!id) return [];
-      const accountCards = db.cards.where("accountId").equals(id);
-      if (page === "home")
-        return accountCards.filter((card) => !!a && kaiten.isMyTask(a, card)).limit(5).toArray();
-      if (page === "kaiten") return accountCards.filter((card) => !!a && kaiten.isMyTask(a, card)).toArray();
-      if (["tasks", "overdue"].includes(page))
-        return accountCards.limit(cardLimit).toArray();
-      if (["planner", "reports", "meetings"].includes(page)) return accountCards.toArray();
-      if (page === "notifications") {
-        const notices = await db.notifications.where("accountId").equals(id).toArray();
-        const ids = new Set(notices.map((notice) => notice.cardId).filter((cardId): cardId is number => cardId !== undefined));
-        return ids.size ? accountCards.filter((card) => ids.has(card.id)).toArray() : [];
-      }
-      return [];
-    }, [id, page, cardLimit, a?.profile.kaitenId, a?.demo]) || [];
-  const messageCounts = useLiveQuery(async () => {
+  const messages = onlineMessages
+    .filter((message) => message.accountId === id)
+    .filter((message) => page !== "reports" || message.time >= Date.now() - days * 86400000)
+    .slice(0, page === "home" ? 100 : ["meetings", "reports"].includes(page) ? onlineMessages.length : messageLimit);
+  const cards = onlineCards.filter((card) => card.accountId === id);
+  const messageCounts = (() => {
     const counts: Record<string, number> = { $total: 0, $meeting: 0 };
-    if (!id) return counts;
-    await db.messages.where("accountId").equals(id).each((message) => {
+    for (const message of onlineMessages.filter((item) => item.accountId === id)) {
       counts.$total++;
-      if (message.resolved) return;
+      if (message.resolved) continue;
       if (["questions", "assignments", "commitments"].some((category) => message.category.includes(category as Message["category"][number]))) counts.$meeting++;
       for (const category of message.category)
         counts[category] = (counts[category] || 0) + 1;
-    });
+    }
     return counts;
-  }, [id]) || {};
-  const taskCounts = useLiveQuery(async () => {
+  })();
+  const taskCounts = (() => {
     if (!a) return { mine: 0, overdue: 0, needsSync: false, total: 0 };
-    // Read the account's cards once, then use the same in-memory predicate as
-    // the task list. This keeps the sidebar count in sync with cards rendered
-    // on the Kaiten and My Tasks pages.
-    const all = await db.cards.where("accountId").equals(id).toArray();
+    const all = cards;
     const mine = all.filter((card) => kaiten.isMyTask(a, card));
     const needsSync = mine.some((card) =>
       card.responsibleId === undefined || card.participantIds === undefined,
@@ -249,7 +214,7 @@ function App() {
       needsSync: needsSync || !a.profile.kaitenId.trim(),
       total: all.length,
     };
-  }, [id, a?.profile.kaitenId, a?.demo]) || { mine: 0, overdue: 0, needsSync: false, total: 0 };
+  })();
   const notices =
     useLiveQuery(
       async () =>
@@ -263,23 +228,12 @@ function App() {
       () => db.cursors.where("accountId").equals(id).toArray(),
       [id],
     ) || [];
-  const boards =
-    useLiveQuery(
-      () => db.boards.where("accountId").equals(id).toArray(),
-      [id],
-    ) || [];
+  const boards = onlineBoards.filter((board) => board.accountId === id);
   const messageLinks = useLiveQuery(
     () => db.links.where("accountId").equals(id).toArray(),
     [id],
   ) || [];
-  const chats =
-    useLiveQuery(
-      async () =>
-        (await db.chats.where("accountId").equals(id).toArray()).filter(
-          (chat) => !yandex.isShortMeetingChat(chat.name),
-        ),
-      [id],
-    ) || [];
+  const chats = onlineChats.filter((chat) => chat.accountId === id && !yandex.isShortMeetingChat(chat.name));
   const plannerTasks = useLiveQuery(
     async () => (await db.plannerTasks.where("accountId").equals(id).sortBy("updatedAt")).reverse(),
     [id],
@@ -325,6 +279,83 @@ function App() {
   const [kaitenCardFilter, setKaitenCardFilter] = useState("all");
   const [showHiddenKaitenCards, setShowHiddenKaitenCards] = useState(false);
   const [hiddenKaitenCardIds, setHiddenKaitenCardIds] = useState<number[]>([]);
+  async function loadOnlineData(account: Account) {
+    setOnlineProgress(0);
+    setStatus("");
+    const newMessages: Message[] = [];
+    const newCards: Card[] = [];
+    const issues: string[] = [];
+    try {
+      if (account.yandex) {
+        const authorization = await yandexAuthorization(account.id);
+        if (!authorization || (authorization.expires && authorization.expires <= Date.now()))
+          throw new Error("Истекла авторизация Telemost");
+        const chatList = await yandex.chats(account, authorization.token, account.includePrivateChats);
+        setOnlineChats(chatList);
+        setOnlineProgress(8);
+        for (const [chatIndex, chat] of chatList.entries()) {
+          let cursor: string | undefined;
+          let pageIndex = 0;
+          while (true) {
+            try {
+              const page = await yandex.history(account, chat, authorization.token, cursor);
+              newMessages.push(...page.messages.filter((message) => message.time >= Date.now() - account.retention * 86400000));
+              cursor = page.cursor;
+              pageIndex++;
+              const withinChat = Math.min(0.95, 1 - 1 / (1 + pageIndex));
+              setOnlineProgress(8 + Math.round(77 * (chatIndex + withinChat) / Math.max(1, chatList.length)));
+              if (!cursor || page.messages.some((message) => message.time < Date.now() - account.retention * 86400000)) break;
+            } catch (error) {
+              issues.push(`Telemost, чат «${chat.name}»: ${error instanceof Error ? error.message : "ошибка загрузки"}`);
+              break;
+            }
+          }
+          setOnlineProgress(8 + Math.round(77 * (chatIndex + 1) / Math.max(1, chatList.length)));
+        }
+        if (!chatList.length) setOnlineProgress(85);
+      }
+      if (account.kaiten) {
+        if (!account.yandex) setOnlineProgress(85);
+        const token = await secret(account.id, "kaiten");
+        if (!token) throw new Error("Нет авторизации Kaiten");
+        let userId = account.profile.kaitenId.trim();
+        if (!userId) {
+          userId = String((await kaiten.currentUser(account, token)).id);
+          await db.accounts.update(account.id, { "profile.kaitenId": userId });
+        }
+        const latestBoards = await kaiten.boards(account, token);
+        setOnlineBoards(latestBoards);
+        setOnlineProgress(92);
+        const latestCards = await kaiten.myActiveCards(account, token, userId);
+        newCards.push(...latestCards);
+      }
+      newMessages.sort((left, right) => right.time - left.time);
+      setOnlineMessages(newMessages);
+      setOnlineCards(newCards);
+      setKaitenTasks({ accountId: account.id, cards: newCards });
+      setOnlineProgress(100);
+      if (issues.length) setStatus(`Часть данных не загрузилась: ${issues.slice(0, 3).join("; ")}`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Не удалось загрузить данные онлайн");
+    } finally {
+      window.setTimeout(() => setOnlineProgress(null), 1200);
+    }
+  }
+  useEffect(() => {
+    setOnlineMessages([]);
+    setOnlineCards([]);
+    setOnlineBoards([]);
+    setOnlineChats([]);
+    if (a && !a.demo) void loadOnlineData(a);
+    else if (a?.demo) {
+      void Promise.all([
+        db.messages.where("accountId").equals(a.id).toArray().then(setOnlineMessages),
+        db.cards.where("accountId").equals(a.id).toArray().then(setOnlineCards),
+        db.boards.where("accountId").equals(a.id).toArray().then(setOnlineBoards),
+        db.chats.where("accountId").equals(a.id).toArray().then(setOnlineChats),
+      ]);
+    }
+  }, [a?.id]);
   useEffect(() => {
     let hiddenIds: number[] = [];
     try {
@@ -385,16 +416,6 @@ function App() {
       try {
         const token = await secret(a.id, "kaiten");
         if (!token) return;
-        const latestBoards = await kaiten.boards(a, token);
-        if (!cancelled) {
-          await db.boards.bulkPut(latestBoards);
-        }
-      } catch {
-        // Keep the locally cached board list available when Kaiten is offline.
-      }
-      try {
-        const token = await secret(a.id, "kaiten");
-        if (!token) return;
         const latestUsers = await kaiten.users(a, token);
         if (!cancelled) setKaitenUsers(latestUsers);
       } catch {
@@ -420,10 +441,7 @@ function App() {
         const latest = await kaiten.myActiveCards(a, token, userId);
         if (cancelled) return;
         setKaitenTasks({ accountId: a.id, cards: latest });
-        await db.transaction("rw", db.cards, async () => {
-          await db.cards.where("accountId").equals(a.id).delete();
-          await db.cards.bulkPut(latest);
-        });
+        setOnlineCards(latest);
       } catch {
         if (!cancelled) setStatus("Не удалось загрузить личные задачи из Kaiten. Проверьте подключение и повторите обновление.");
       } finally {
@@ -709,15 +727,16 @@ function App() {
   async function connectYandex(token: string, granted = false, expires = 0) {
     if (!a) return;
     if (!granted) await grant(yandex.origin);
-    const list = await yandex.chats(a, token);
+    const list = await yandex.chats(a, token, a.includePrivateChats);
     await setSecret(a.id, "yandex", token, expires);
-    await db.chats.bulkPut(list);
+    setOnlineChats(list);
     await db.cursors.delete(a.id + ":Телемост");
     await save({
       yandex: true,
       chatIds: list.map((chat) => chat.id),
       ...(setupRequired ? { setupCompleted: false } : {}),
     });
+    if (a.kaiten) void loadOnlineData({ ...a, yandex: true, chatIds: list.map((chat) => chat.id) });
   }
   async function connectKaiten(url: string, token: string) {
     if (!a) return;
@@ -726,13 +745,14 @@ function App() {
     const user = await kaiten.currentUser(setting, token);
     const list = await kaiten.boards(setting, token);
     await setSecret(a.id, "kaiten", token);
-    await db.boards.bulkPut(list);
+    setOnlineBoards(list);
     await db.cursors.delete(a.id + ":Kaiten");
     await save({
       kaiten: url,
       ...(setupRequired ? { setupCompleted: false } : {}),
       profile: { ...a.profile, kaitenId: String(user.id) },
     });
+    void loadOnlineData({ ...a, kaiten: url, profile: { ...a.profile, kaitenId: String(user.id) } });
   }
   async function savePlannerTask(event: React.FormEvent) {
     event.preventDefault();
@@ -839,34 +859,24 @@ function App() {
     if (!token) throw Error("Требуется авторизация Kaiten");
     await db.plannerTasks.update(task.key, { state: "creating", error: "", updatedAt: Date.now() });
     try {
-      const card = await kaiten.createPlannerCard(a, token, task);
-      await db.transaction("rw", db.plannerTasks, db.cards, async () => {
-        await db.cards.put(card);
-        await db.plannerTasks.update(task.key, { state: "created", createdCardId: card.id, error: "", updatedAt: Date.now() });
-      });
+      const card = await kaiten.createPlannerCard(a, token, task, boards.find((board) => board.id === task.boardId));
+      setOnlineCards((current) => [...current.filter((item) => item.id !== card.id), card]);
+      await db.plannerTasks.update(task.key, { state: "created", createdCardId: card.id, error: "", updatedAt: Date.now() });
     } catch (error) {
       await db.plannerTasks.update(task.key, { state: "error", error: error instanceof Error ? error.message : "Не удалось создать карточку", updatedAt: Date.now() });
       throw error;
     }
   }
-  const sync = () =>
+  const sync = () => run(async () => {
+    if (!a || a.demo) return;
+    await loadOnlineData(a);
+  });
+  const setPrivateChats = (enabled: boolean) =>
     run(async () => {
-      if (!a || a.demo) return;
-      if (!installed)
-        throw Error("Синхронизация доступна в установленном приложении");
-      if (desktop) await syncAccount(a, true);
-      else {
-        const response = await chrome.runtime.sendMessage({
-          type: "sync",
-          accountId: id,
-        });
-        if (!response?.ok) throw Error("Синхронизация не завершена");
-      }
-      const errors = (
-        await db.cursors.where("accountId").equals(id).toArray()
-      ).filter((c) => c.error);
-      if (errors.length)
-        throw Error(errors.map((c) => c.service + ": " + c.error).join("; "));
+      if (!a) return;
+      await save({ includePrivateChats: enabled });
+      if (!a.yandex || !installed) return;
+      await loadOnlineData({ ...a, includePrivateChats: enabled });
     });
   function startDraft(m: Message) {
     setDraft(m);
@@ -929,7 +939,7 @@ function App() {
                 <button
                   className="text-button"
                   onClick={() =>
-                    db.messages.update(m.key, { resolved: !m.resolved })
+                    setOnlineMessages((current) => current.map((item) => item.key === m.key ? { ...item, resolved: !item.resolved } : item))
                   }
                 >
                   {m.resolved ? "Вернуть в работу" : "Отметить решённым"}
@@ -969,11 +979,12 @@ function App() {
                           typeof parsed.reason !== "string"
                         )
                           throw Error("Некорректный ответ ИИ");
-                        await db.messages.update(m.key, {
+                        setOnlineMessages((current) => current.map((item) => item.key === m.key ? {
+                          ...item,
                           category: parsed.category,
                           confidence: parsed.confidence,
                           reason: "ИИ: " + parsed.reason.slice(0, 200),
-                        });
+                        } : item));
                       })
                     }
                   >
@@ -1010,15 +1021,26 @@ function App() {
               : "Выбор рабочих пространств"}
         </h2>
         {setupStep === 0 && (
-          <YandexAuthorization
-            key={id}
-            accountId={id}
-            disabled={a.demo || busy || !installed}
-            onAuthorized={async (token, expires) => {
-              await connectYandex(token, true, expires);
-              setSetupStep(1);
-            }}
-          />
+          <>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={!!a.includePrivateChats}
+                disabled={busy || a.demo}
+                onChange={(event) => setPrivateChats(event.target.checked)}
+              />
+              Включать личные чаты Телемоста
+            </label>
+            <YandexAuthorization
+              key={id}
+              accountId={id}
+              disabled={a.demo || busy || !installed}
+              onAuthorized={async (token, expires) => {
+                await connectYandex(token, true, expires);
+                setSetupStep(1);
+              }}
+            />
+          </>
         )}
         {setupStep === 1 && (
           <>
@@ -1188,12 +1210,21 @@ function App() {
             <>
               {desktop && desktopUpdate.ready && (
                 <button
-                  className="sidebar-update sidebar-bottom-update"
+                  className={`sidebar-update sidebar-bottom-update${desktopUpdate.working ? " is-working" : ""}`}
                   disabled={busy || desktopUpdate.working}
                   onClick={() => void desktopUpdate.install(true)}
                   title={`Установить версию ${desktopUpdate.version}`}
+                  aria-label={desktopUpdate.working ? "Обновляем сейчас" : `Обновить до ${desktopUpdate.version}`}
                 >
-                  <Download size={13} /> Обновить до {desktopUpdate.version}
+                  <Download size={13} />
+                  <span className="sidebar-update-label">
+                    {desktopUpdate.working ? "Обновляем сейчас…" : (
+                      <>
+                        <span className="update-label-default">Обновить до {desktopUpdate.version}</span>
+                        <span className="update-label-hover">Обновляем сейчас</span>
+                      </>
+                    )}
+                  </span>
                 </button>
               )}
               {extension && updateRelease && (
@@ -1357,7 +1388,7 @@ function App() {
                   </button>
                 </div>
               )}
-              <div className="page-title">
+      <div className="page-title">
                 <div>
                   <div className="eyebrow">
                     {new Date().toLocaleDateString("ru-RU", {
@@ -1379,7 +1410,8 @@ function App() {
                       : "Рабочие данные вашего профиля"}
                   </p>
                 </div>
-                <button className="primary" disabled={busy} onClick={sync}>
+                <button className={`primary ${onlineProgress !== null ? "loading-progress" : ""}`} disabled={busy || onlineProgress !== null} onClick={sync}>
+                  {onlineProgress !== null && <span>{onlineProgress}%</span>}
                   <RefreshCw size={16} /> Обновить
                 </button>
               </div>
@@ -1591,7 +1623,7 @@ function App() {
                     <p className="muted">Обновите синхронизацию с Kaiten для загрузки актуальных ответственных, участников и ссылок.</p>
                   )}
                   <div className="panel-head">
-                    {page === "kaiten" && <div className="tasks-heading"><div><h2>Kaiten</h2><p>Ваши активные карточки со всех доступных пространств и досок</p></div><button type="button" className="text-button" disabled={kaitenTasksLoading} onClick={() => setKaitenTasksReload((value) => value + 1)}><RefreshCw size={14} /> {kaitenTasksLoading ? "Загружаем…" : "Обновить"}</button></div>}
+                    {page === "kaiten" && <div className="tasks-heading"><div><h2>Kaiten</h2><p>Ваши активные карточки со всех доступных пространств и досок</p></div><button type="button" className="text-button" disabled={busy || onlineProgress !== null} onClick={sync}><RefreshCw size={14} /> {onlineProgress === null ? "Обновить" : `${onlineProgress}%`}</button></div>}
                     {["tasks", "overdue"].includes(page) && <div className="tasks-heading"><div><h2>{page === "overdue" ? "Просроченные задачи" : "Мои задачи"} <span className="tasks-count">{page === "overdue" ? taskCounts.overdue : displayedMineCount}</span></h2><p>{page === "overdue" ? "Задачи, срок которых уже прошёл" : "Активные задачи, где вы ответственный или участник"}</p></div><div className="task-view-switch" role="group" aria-label="Вид задач"><button className={taskView === "tiles" ? "selected" : ""} aria-pressed={taskView === "tiles"} onClick={() => { setTaskView("tiles"); localStorage.setItem("taskView", "tiles"); }}><LayoutGrid size={15} /> Плитки</button><button className={taskView === "list" ? "selected" : ""} aria-pressed={taskView === "list"} onClick={() => { setTaskView("list"); localStorage.setItem("taskView", "list"); }}><Rows3 size={15} /> Список</button></div></div>}
                     {extension && <div className="search"><Search size={18} /><input placeholder="Поиск по задачам" value={search} onChange={(e) => setSearch(e.target.value)} /></div>}
                     <select aria-label="Роль в задаче" value={taskRole} onChange={(e) => setTaskRole(e.target.value as kaiten.TaskRole)}>
@@ -1769,6 +1801,15 @@ function App() {
                 <div className="settings-grid">
                   <section className="panel form">
                     <h2>Яндекс Телемост</h2>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={!!a.includePrivateChats}
+                        disabled={busy || a.demo}
+                        onChange={(event) => setPrivateChats(event.target.checked)}
+                      />
+                      Включать личные чаты
+                    </label>
                     {a.yandex && (
                       <div className="connected-service">
                         {requiresAuthorization("Телемост") ? (
@@ -2475,15 +2516,11 @@ function App() {
                     onClick={() =>
                       run(async () => {
                         if (!a) return;
-                        const [requestedMessages, requestedCards] = await Promise.all([
-                          db.messages.where("accountId").equals(id).toArray(),
-                          db.cards.where("accountId").equals(id).toArray(),
-                        ]);
                         setResult(await answer(
                           extension ? { ...a, ai: { ...a.ai, provider: "local" } } : a,
                           question,
-                          requestedMessages,
-                          requestedCards,
+                          onlineMessages.filter((message) => message.accountId === id),
+                          onlineCards.filter((card) => card.accountId === id),
                         ));
                       })
                     }
@@ -2819,8 +2856,8 @@ function App() {
                             });
                           },
                         );
-                      } else
-                        await kaiten.createCard(
+                      } else {
+                        const created = await kaiten.createCard(
                           a,
                           (await secret(id, "kaiten")) || "",
                           draft,
@@ -2831,6 +2868,8 @@ function App() {
                           responsible ? Number(responsible) : undefined,
                           urgent,
                         );
+                        setOnlineCards((current) => [...current.filter((item) => item.id !== created.id), created]);
+                      }
                     } else if (edit) {
                       if (a.demo)
                         await db.cards.update(edit.key, {
@@ -2842,8 +2881,8 @@ function App() {
                             ? Number(responsible)
                             : undefined,
                         });
-                      else
-                        await kaiten.updateCard(
+                      else {
+                        const updated = await kaiten.updateCard(
                           a,
                           (await secret(id, "kaiten")) || "",
                           edit.id,
@@ -2857,6 +2896,8 @@ function App() {
                               : {}),
                           },
                         );
+                        setOnlineCards((current) => current.map((item) => item.id === updated.id ? updated : item));
+                      }
                     }
                     setDraft(undefined);
                     setEdit(undefined);

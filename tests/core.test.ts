@@ -82,7 +82,7 @@ describe("core", () => {
     await removeAccount(id);
     expect(await db.messages.where("accountId").equals(id).count()).toBe(0);
   });
-  it("syncs every discovered Telemost chat, including previously excluded chats", async () => {
+  it("does not persist Telemost data through background sync", async () => {
     const account = newAccount("telemost-auto-chats");
     account.yandex = true;
     account.enabled = true;
@@ -111,9 +111,11 @@ describe("core", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     await sync(account, true);
-    expect((await db.accounts.get(account.id))?.chatIds).toEqual(["selected", "excluded", "new"]);
-    expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/chats/excluded/messages"))).toBe(true);
+    expect((await db.accounts.get(account.id))?.chatIds).toEqual(["selected"]);
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(await db.chats.get(account.id + ":excluded")).toBeDefined();
+    expect(await db.chats.get(account.id + ":new")).toBeUndefined();
+    expect(await db.messages.where("accountId").equals(account.id).count()).toBe(0);
     await removeAccount(account.id);
   });
   it("delivers a planner reminder once even when monitoring is disabled", async () => {

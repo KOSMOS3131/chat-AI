@@ -11,6 +11,7 @@ export interface Account {
   demo: boolean;
   profile: Profile;
   yandex: boolean;
+  includePrivateChats?: boolean;
   kaiten: string;
   setupCompleted?: boolean;
   chatIds: string[];

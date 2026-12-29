@@ -174,12 +174,30 @@ a {
   border: 0;
   border-radius: 7px;
   background: var(--accent);
-  color: white;
+  color: #111;
   font-size: 10px;
   font-weight: 650;
 }
 .sidebar-update:hover {
-  filter: brightness(1.08);
+  background: #2563eb;
+  color: #111;
+  filter: none;
+}
+.sidebar-update-label {
+  display: inline-grid;
+}
+.update-label-default,
+.update-label-hover {
+  grid-area: 1 / 1;
+}
+.update-label-hover {
+  visibility: hidden;
+}
+.sidebar-update:hover:not(:disabled):not(.is-working) .update-label-default {
+  visibility: hidden;
+}
+.sidebar-update:hover:not(:disabled):not(.is-working) .update-label-hover {
+  visibility: visible;
 }
 .logo {
   background: #6555d8;
@@ -1202,4 +1220,11 @@ body[data-mode="options"] .compact .settings-grid {
     padding: 8px;
     font-size: 11px;
   }
+}
+.primary.loading-progress {
+  font-size: 0;
+  gap: 8px;
+}
+.primary.loading-progress span {
+  font-size: 14px;
 }

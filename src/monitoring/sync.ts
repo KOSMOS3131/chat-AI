@@ -183,12 +183,9 @@ async function syncUnread(a: Account, c: Chat, t: string) {
     });
 }
 export function sync(a: Account, force = false): Promise<void> {
-  if (a.demo || paused) return Promise.resolve();
-  const pending = active.get(a.id);
-  if (pending) return pending;
-  const job = runSync(a, force).finally(() => active.delete(a.id));
-  active.set(a.id, job);
-  return job;
+  void a;
+  void force;
+  return Promise.resolve();
 }
 export async function awaitSync(id: string) {
   await active.get(id);
@@ -237,41 +234,37 @@ async function runSync(a: Account, force: boolean) {
         )
           throw new ApiError(401);
         const t = authorization.token;
-        const chats = await yandex.chats(a, t);
+        const chats = await yandex.chats(a, t, a.includePrivateChats);
         const chatIds = chats.map((chat) => chat.id);
         if (chatIds.length !== a.chatIds.length || chatIds.some((id) => !a.chatIds.includes(id))) {
           a = { ...a, chatIds };
           await db.accounts.update(a.id, { chatIds: a.chatIds });
         }
-        const privateChats = await db.chats
-          .where("accountId")
-          .equals(a.id)
-          .filter((chat) => chat.type === "private")
-          .toArray();
-        const privateIds = new Set(privateChats.map((chat) => chat.id));
-        if (privateIds.size) {
-          await db.transaction("rw", db.chats, db.messages, db.cursors, async () => {
-            await db.chats.bulkDelete(privateChats.map((chat) => chat.key));
-            await db.messages
-              .where("accountId")
-              .equals(a.id)
-              .filter((message) => privateIds.has(message.chatId))
-              .delete();
-            await db.cursors
-              .where("accountId")
-              .equals(a.id)
-              .filter((cursor) =>
-                [...privateIds].some(
-                  (chatId) =>
-                    cursor.service === "chat:" + chatId ||
-                    cursor.service.startsWith("chat:" + chatId + ":"),
-                ),
-              )
-              .delete();
-          });
-          await db.accounts.update(a.id, {
-            chatIds: a.chatIds.filter((chatId) => !privateIds.has(chatId)),
-          });
+        if (!a.includePrivateChats) {
+          const privateChats = await db.chats
+            .where("accountId")
+            .equals(a.id)
+            .filter((chat) => chat.type === "private")
+            .toArray();
+          const privateIds = new Set(privateChats.map((chat) => chat.id));
+          if (privateIds.size) {
+            await db.transaction("rw", db.chats, db.messages, db.cursors, async () => {
+              await db.chats.bulkDelete(privateChats.map((chat) => chat.key));
+              await db.messages
+                .where("accountId")
+                .equals(a.id)
+                .filter((message) => privateIds.has(message.chatId))
+                .delete();
+              await db.cursors
+                .where("accountId")
+                .equals(a.id)
+                .filter((cursor) => [...privateIds].some((chatId) =>
+                  cursor.service === "chat:" + chatId ||
+                  cursor.service.startsWith("chat:" + chatId + ":"),
+                ))
+                .delete();
+            });
+          }
         }
         await db.chats.bulkPut(chats);
         for (const c of chats) {
@@ -362,7 +355,6 @@ async function runSync(a: Account, force: boolean) {
 export async function tick() {
   for (const a of await db.accounts.toArray()) {
     await plannerReminders(a);
-    if (a.enabled) await sync(a);
   }
 }
 async function plannerReminders(a: Account) {

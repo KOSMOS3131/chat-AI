@@ -60,6 +60,11 @@ class Database extends Dexie {
     this.version(3).stores({ rememberedAuth: "accountId" });
     this.version(4).stores({ plannerTasks: "key,accountId,[accountId+updatedAt]" });
     this.version(5).stores({ promptTemplates: "key,accountId,[accountId+updatedAt]" });
+    this.version(6)
+      .stores({})
+      .upgrade(async (tx) => {
+        await Promise.all(["messages", "chats", "boards", "cards", "links", "notifications", "cursors"].map((name) => tx.table(name).clear()));
+      });
   }
 }
 export const db = new Database();
