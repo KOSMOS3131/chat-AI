@@ -7,6 +7,7 @@ import { notify, badge } from "../notifications";
 import { classify } from "./classify";
 import type { Account, Chat } from "../types";
 const active = new Map<string, Promise<void>>();
+const MESSAGE_SYNC_WINDOW_MS = 24 * 60 * 60 * 1000;
 let paused = false;
 async function forEachConcurrent<T>(
   items: T[],
@@ -75,22 +76,33 @@ async function syncChat(a: Account, c: Chat, t: string, threadId?: string, allow
     "chat:" + c.id + (threadId ? ":" + threadId : ""),
   );
   const stored = await db.cursors.get(cursorKey);
-  const cutoff = Date.now() - a.retention * 86400000;
+  const now = Date.now();
+  const cutoff = Math.max(
+    now - a.retention * 86400000,
+    now - MESSAGE_SYNC_WINDOW_MS,
+  );
   const threshold = Math.max(cutoff, (stored?.last || 0) - 86400000);
-  let cursor = stored?.cursor || undefined;
-  const started = stored?.cursor ? stored.next : Date.now();
+  // Abandon a stale historical backfill and restart from the latest page.
+  let cursor = stored?.cursor && stored.next >= cutoff ? stored.cursor : undefined;
+  const started = cursor ? stored!.next : now;
+  const account = await db.accounts.get(a.id);
+  const rule = account?.automation;
   for (let i = 0; i < 5; i++) {
     const page = await yandex.history(a, c, t, cursor, false, threadId);
-    for (const m of page.messages.filter((m) => m.time >= cutoff)) {
-      const old = await db.messages.get(m.key);
-      await db.messages.put({
+    const messages = page.messages.filter((m) => m.time >= cutoff);
+    const oldMessages = await db.messages.bulkGet(messages.map((m) => m.key));
+    await db.messages.bulkPut(messages.map((m, index) => {
+      const old = oldMessages[index];
+      return {
         ...m,
         resolved: old?.resolved || false,
         commitmentBlocked: old?.commitmentBlocked || false,
         unread: old?.unread,
-      });
-      const currentAccount = await db.accounts.get(a.id);
-      const rule = currentAccount?.automation;
+      };
+    }));
+    for (let index = 0; index < messages.length; index++) {
+      const m = messages[index];
+      const old = oldMessages[index];
       if (
         allowAutomation &&
         !globalThis.chrome?.runtime?.id &&
@@ -161,7 +173,9 @@ async function syncChat(a: Account, c: Chat, t: string, threadId?: string, allow
           page.messages.map((m) => m.threadId).filter((x): x is string => !!x),
         ),
       ];
-      for (const thread of threads) await syncChat(a, c, t, thread, allowAutomation);
+      await forEachConcurrent(threads, 3, (thread) =>
+        syncChat(a, c, t, thread, allowAutomation),
+      );
     }
     cursor = page.messages.some((m) => m.time < threshold)
       ? undefined
@@ -182,13 +196,14 @@ async function syncChat(a: Account, c: Chat, t: string, threadId?: string, allow
 async function syncUnread(a: Account, c: Chat, t: string) {
   const ids = new Set<string>();
   let cursor: string | undefined;
+  const cutoff = Date.now() - MESSAGE_SYNC_WINDOW_MS;
   if (c.unread)
     do {
       const page = await yandex.history(a, c, t, cursor, true);
-      for (const m of page.messages) ids.add(m.key);
+      for (const m of page.messages) if (m.time >= cutoff) ids.add(m.key);
       cursor = page.cursor;
       if (
-        page.messages.some((m) => m.time < Date.now() - a.retention * 86400000)
+        page.messages.some((m) => m.time < cutoff)
       )
         break;
     } while (cursor);
