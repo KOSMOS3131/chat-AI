@@ -1,7 +1,7 @@
 import { request } from "../http";
-import { db, key } from "../../database";
+import { key } from "../../database";
 import { endpoint } from "../../security";
-import type { Account, Board, Card, Message, PlannerTask } from "../../types";
+import type { Account, Board, Card, PlannerTask } from "../../types";
 interface RawCard {
   id: number;
   title: string;
@@ -31,8 +31,14 @@ const normalize = (a: Account, c: RawCard, spaceId?: number): Card => ({
   blocked: !!c.blocked,
   priority: c.asap ? 1 : 0,
   ownerId: c.owner_id,
-  responsibleId: c.members?.find((member) => member.type === 2)?.id ?? c.responsible_id ?? null,
-  participantIds: c.members?.filter((member) => member.type === 1).map((member) => member.id) ?? [],
+  responsibleId:
+    c.members?.find((member) => member.type === 2)?.id ??
+    c.responsible_id ??
+    null,
+  participantIds:
+    c.members
+      ?.filter((member) => member.type === 1)
+      .map((member) => member.id) ?? [],
   spaceId:
     c.board?.spaces?.find((space) => space.primary_path)?.id ??
     c.board?.spaces?.[0]?.id ??
@@ -42,9 +48,17 @@ export type TaskRole = "any" | "responsible" | "participant";
 export function isMyTask(a: Account, card: Card, role: TaskRole = "any") {
   if (card.done) return false;
   const userId = a.profile.kaitenId.trim();
-  const responsible = a.demo || (!!userId && card.responsibleId != null && String(card.responsibleId) === userId);
-  const participant = !!userId && !!card.participantIds?.some((id) => String(id) === userId);
-  return (role !== "participant" && responsible) || (role !== "responsible" && participant);
+  const responsible =
+    a.demo ||
+    (!!userId &&
+      card.responsibleId != null &&
+      String(card.responsibleId) === userId);
+  const participant =
+    !!userId && !!card.participantIds?.some((id) => String(id) === userId);
+  return (
+    (role !== "participant" && responsible) ||
+    (role !== "responsible" && participant)
+  );
 }
 export function cardUrl(a: Account, card: Card, board?: Board) {
   const spaceId = card.spaceId ?? board?.spaceId;
@@ -88,7 +102,11 @@ export async function boards(a: Account, t: string) {
     spaces.map(async (space) => ({
       space,
       boards: await request<
-        { id: number; title: string; columns?: { id: number; title: string }[] }[]
+        {
+          id: number;
+          title: string;
+          columns?: { id: number; title: string }[];
+        }[]
       >(base(a) + "/spaces/" + space.id + "/boards", t),
     })),
   );
@@ -102,10 +120,12 @@ export async function boards(a: Account, t: string) {
           existing.spaces?.push(placement);
         continue;
       }
-      const columns = b.columns || await request<{ id: number; title: string }[]>(
-        base(a) + "/boards/" + b.id + "/columns",
-        t,
-      );
+      const columns =
+        b.columns ||
+        (await request<{ id: number; title: string }[]>(
+          base(a) + "/boards/" + b.id + "/columns",
+          t,
+        ));
       result.push({
         key: key(a.id, b.id),
         accountId: a.id,
@@ -143,89 +163,67 @@ export async function myActiveCards(a: Account, t: string, userId: string) {
 export async function myCompletedCards(a: Account, t: string, userId: string) {
   return myCardsInStates(a, t, userId, "3");
 }
-async function myCardsInStates(a: Account, t: string, userId: string, states: string) {
-  if (!/^\d+$/.test(userId)) return [];
-  const result = new Map<number, Card>();
-  await Promise.all(["responsible_ids", "member_ids"].map(async (filter) => {
-    for (let offset = 0; ; offset += 100) {
-      const page = await request<RawCard[]>(
-        base(a) + "/cards?" + filter + "=" + encodeURIComponent(userId) +
-          "&states=" + states + "&additional_card_fields=description&limit=100&offset=" + offset,
-        t,
-      );
-      for (const raw of page) {
-        const card = normalize(a, raw);
-        // Kaiten's member_ids filter is authoritative when the response's
-        // members array is partial or omitted the matched user.
-        if (filter === "member_ids" && !card.participantIds?.includes(Number(userId))) {
-          card.participantIds = [...(card.participantIds ?? []), Number(userId)];
-        }
-        if (filter === "responsible_ids" && card.responsibleId == null) {
-          card.responsibleId = Number(userId);
-        }
-        const responsible = a.demo || (!!userId && card.responsibleId != null && String(card.responsibleId) === userId);
-        const participant = !!userId && !!card.participantIds?.some((id) => String(id) === userId);
-        if (responsible || participant) result.set(card.id, card);
-      }
-      if (page.length < 100) break;
-    }
-  }));
-  return [...result.values()];
-}
-export async function createCard(
+async function myCardsInStates(
   a: Account,
   t: string,
-  m: Message,
-  boardId: number,
-  columnId: number,
-  title: string,
-  due: string,
-  responsible?: number,
-  urgent = false,
+  userId: string,
+  states: string,
 ) {
-  const marker = "AIChatManager:" + m.id + ":" + m.chatId;
-  const link = await db.links.get(m.key);
-  if (link)
-    throw Error(
-      "Карточка уже создана или требуется проверка предыдущего запроса",
-    );
-  const existing = await cards(a, t, boardId);
-  if (
-    existing.some(
-      (c) =>
-        c.description.includes(marker) ||
-        c.title.trim().toLowerCase() === title.trim().toLowerCase(),
-    )
-  )
-    throw Error("Найдена похожая карточка");
-  await db.links.add({
-    key: m.key,
-    accountId: a.id,
-    cardId: 0,
-    state: "pending",
-  });
-  const raw = await request<RawCard>(base(a) + "/cards", t, "Bearer", {
-    method: "POST",
-    body: JSON.stringify({
-      title,
-      description: m.text + "\n" + m.chatName + "\n" + marker + "\n" + m.reason,
-      board_id: boardId,
-      column_id: columnId,
-      asap: urgent,
-      ...(responsible ? { responsible_id: responsible } : {}),
-      ...(due ? { due_date: due } : {}),
+  if (!/^\d+$/.test(userId)) return [];
+  const result = new Map<number, Card>();
+  await Promise.all(
+    ["responsible_ids", "member_ids"].map(async (filter) => {
+      for (let offset = 0; ; offset += 100) {
+        const page = await request<RawCard[]>(
+          base(a) +
+            "/cards?" +
+            filter +
+            "=" +
+            encodeURIComponent(userId) +
+            "&states=" +
+            states +
+            "&additional_card_fields=description&limit=100&offset=" +
+            offset,
+          t,
+        );
+        for (const raw of page) {
+          const card = normalize(a, raw);
+          // Kaiten's member_ids filter is authoritative when the response's
+          // members array is partial or omitted the matched user.
+          if (
+            filter === "member_ids" &&
+            !card.participantIds?.includes(Number(userId))
+          ) {
+            card.participantIds = [
+              ...(card.participantIds ?? []),
+              Number(userId),
+            ];
+          }
+          if (filter === "responsible_ids" && card.responsibleId == null) {
+            card.responsibleId = Number(userId);
+          }
+          const responsible =
+            a.demo ||
+            (!!userId &&
+              card.responsibleId != null &&
+              String(card.responsibleId) === userId);
+          const participant =
+            !!userId &&
+            !!card.participantIds?.some((id) => String(id) === userId);
+          if (responsible || participant) result.set(card.id, card);
+        }
+        if (page.length < 100) break;
+      }
     }),
-  });
-  const card = normalize(a, raw);
-  await db.links.put({
-    key: m.key,
-    accountId: a.id,
-    cardId: card.id,
-    state: "created",
-  });
-  return card;
+  );
+  return [...result.values()];
 }
-export async function createPlannerCard(a: Account, t: string, task: PlannerTask, board?: Board) {
+export async function createPlannerCard(
+  a: Account,
+  t: string,
+  task: PlannerTask,
+  board?: Board,
+) {
   const raw = await request<RawCard>(base(a) + "/cards", t, "Bearer", {
     method: "POST",
     body: JSON.stringify({

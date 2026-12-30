@@ -1,16 +1,13 @@
 import Dexie, { type Table } from "dexie";
 import type {
   Account,
-  Message,
-  Chat,
   Board,
   Card,
   PlannerTask,
   Notice,
   Cursor,
-  PromptTemplate,
   KaitenCompletion,
-  PlannerReportSettings,
+  PlannerTimeEntry,
 } from "../types";
 export interface EncryptedAuthorization {
   iv: Uint8Array<ArrayBuffer>;
@@ -19,13 +16,10 @@ export interface EncryptedAuthorization {
 export interface RememberedAuthorization {
   accountId: string;
   key: CryptoKey;
-  yandex?: EncryptedAuthorization;
   kaiten?: EncryptedAuthorization;
 }
 class Database extends Dexie {
   accounts!: Table<Account, string>;
-  messages!: Table<Message, string>;
-  chats!: Table<Chat, string>;
   boards!: Table<Board, string>;
   cards!: Table<Card, string>;
   notifications!: Table<Notice, string>;
@@ -41,8 +35,7 @@ class Database extends Dexie {
   >;
   plannerTasks!: Table<PlannerTask, string>;
   kaitenCompletions!: Table<KaitenCompletion, string>;
-  plannerReportSettings!: Table<PlannerReportSettings, string>;
-  promptTemplates!: Table<PromptTemplate, string>;
+  plannerTimeEntries!: Table<PlannerTimeEntry, string>;
   constructor() {
     super("ai-chat-manager");
     this.version(1).stores({
@@ -62,16 +55,31 @@ class Database extends Dexie {
       cards: "key,accountId,[accountId+boardId]",
     });
     this.version(3).stores({ rememberedAuth: "accountId" });
-    this.version(4).stores({ plannerTasks: "key,accountId,[accountId+updatedAt]" });
-    this.version(5).stores({ promptTemplates: "key,accountId,[accountId+updatedAt]" });
+    this.version(4).stores({
+      plannerTasks: "key,accountId,[accountId+updatedAt]",
+    });
+    this.version(5).stores({
+      promptTemplates: "key,accountId,[accountId+updatedAt]",
+    });
     this.version(6)
       .stores({})
       .upgrade(async (tx) => {
-        await Promise.all(["messages", "chats", "boards", "cards", "links", "notifications", "cursors"].map((name) => tx.table(name).clear()));
+        await Promise.all(
+          [
+            "messages",
+            "chats",
+            "boards",
+            "cards",
+            "links",
+            "notifications",
+            "cursors",
+          ].map((name) => tx.table(name).clear()),
+        );
       });
     this.version(7).stores({
       accounts: "id",
-      messages: "key,accountId,[accountId+time],chatId,*category,[accountId+chatId]",
+      messages:
+        "key,accountId,[accountId+time],chatId,*category,[accountId+chatId]",
       chats: "key,accountId",
       boards: "key,accountId",
       cards: "key,accountId,[accountId+boardId]",
@@ -85,6 +93,93 @@ class Database extends Dexie {
       kaitenCompletions: "key,accountId,[accountId+completedAt]",
       plannerReportSettings: "key,accountId",
     });
+    this.version(8)
+      .stores({
+        messages: null,
+        chats: null,
+        links: null,
+        usage: null,
+        promptTemplates: null,
+        plannerReportSettings: null,
+        plannerTimeEntries:
+          "key,accountId,taskKey,[accountId+taskKey+startedAt]",
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table("accounts")
+          .toCollection()
+          .modify((account) => {
+            const legacy = account as Record<string, unknown>;
+            delete legacy.yandex;
+            delete legacy.includePrivateChats;
+            delete legacy.chatIds;
+            delete legacy.setupCompleted;
+            const ai = legacy.ai as Record<string, unknown> | undefined;
+            if (
+              ai &&
+              (ai.provider === "yandex" ||
+                String(ai.endpoint || "").toLowerCase().includes("yandex."))
+            ) {
+              legacy.purgeLegacyYandexAi = true;
+              ai.provider = "local";
+              ai.endpoint = "";
+              ai.model = "";
+              ai.consent = false;
+              delete ai.inputPrice;
+              delete ai.outputPrice;
+            }
+            const profile = legacy.profile as
+              Record<string, unknown> | undefined;
+            if (profile) {
+              for (const field of [
+                "yandexId",
+                "login",
+                "aliases",
+                "keywords",
+                "role",
+                "department",
+                "projects",
+                "systems",
+              ])
+                delete profile[field];
+            }
+          });
+        await tx
+          .table("rememberedAuth")
+          .toCollection()
+          .modify((record) => {
+            delete (record as Record<string, unknown>).yandex;
+          });
+        const oldCursors = await tx.table("cursors").toArray();
+        await tx
+          .table("cursors")
+          .bulkDelete(
+            oldCursors
+              .filter(
+                (cursor) =>
+                  cursor.service === "Телемост" ||
+                  cursor.service.startsWith("chat:"),
+              )
+              .map((cursor) => cursor.key),
+          );
+        await tx.table("notifications").clear();
+      });
+    this.version(9)
+      .stores({})
+      .upgrade(async (tx) => {
+        const tasks = await tx.table("plannerTasks").toArray();
+        const messageTasks = tasks
+          .filter((task) => !!task.sourceMessageKey)
+          .map((task) => task.key);
+        if (messageTasks.length) {
+          await tx
+            .table("plannerTimeEntries")
+            .where("taskKey")
+            .anyOf(messageTasks)
+            .delete();
+          await tx.table("plannerTasks").bulkDelete(messageTasks);
+        }
+      });
   }
 }
 export const db = new Database();

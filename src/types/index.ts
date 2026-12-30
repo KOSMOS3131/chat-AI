@@ -1,3 +1,31 @@
+export interface Account {
+  id: string;
+  name: string;
+  demo: boolean;
+  profile: Profile;
+  kaiten: string;
+  boardIds: number[];
+  enabled: boolean;
+  interval: number;
+  notifications: boolean;
+  quietStart: string;
+  quietEnd: string;
+  ai: AIConfig;
+}
+export interface Profile {
+  name: string;
+  surname: string;
+  kaitenId: string;
+  login: string;
+  aliases: string;
+  keywords: string;
+  timezone: string;
+  schedule: string;
+  role: string;
+  department: string;
+  projects: string;
+  systems: string;
+}
 export type Category =
   | "mentions"
   | "questions"
@@ -5,60 +33,6 @@ export type Category =
   | "commitments"
   | "incidents"
   | "messages";
-export interface Account {
-  id: string;
-  name: string;
-  demo: boolean;
-  profile: Profile;
-  yandex: boolean;
-  includePrivateChats?: boolean;
-  kaiten: string;
-  setupCompleted?: boolean;
-  chatIds: string[];
-  boardIds: number[];
-  enabled: boolean;
-  interval: number;
-  retention: number;
-  notifications: boolean;
-  quietStart: string;
-  quietEnd: string;
-  ai: AIConfig;
-  automation?: {
-    enabled: boolean;
-    boardId: number;
-    columnId: number;
-    after: number;
-  };
-}
-export interface Profile {
-  name: string;
-  surname: string;
-  patronymic: string;
-  login: string;
-  aliases: string;
-  yandexId: string;
-  kaitenId: string;
-  role: string;
-  department: string;
-  projects: string;
-  systems: string;
-  keywords: string;
-  timezone: string;
-  schedule: string;
-}
-export interface AIConfig {
-  provider: string;
-  endpoint: string;
-  model: string;
-  temperature: number;
-  maxTokens: number;
-  timeout: number;
-  limit: number;
-  dailyBudget?: number;
-  inputPrice?: number;
-  outputPrice?: number;
-  consent: boolean;
-}
 export interface Message {
   key: string;
   accountId: string;
@@ -86,6 +60,19 @@ export interface Chat {
   name: string;
   type: string;
   unread: boolean;
+}
+export interface AIConfig {
+  provider: string;
+  endpoint: string;
+  model: string;
+  temperature: number;
+  maxTokens: number;
+  timeout: number;
+  limit: number;
+  dailyBudget?: number;
+  inputPrice?: number;
+  outputPrice?: number;
+  consent: boolean;
 }
 export interface Board {
   key: string;
@@ -120,7 +107,6 @@ export interface PlannerTask {
   id: string;
   title: string;
   description: string;
-  sourceMessageKey?: string;
   due: string;
   remindAt?: number;
   remindedAt?: number;
@@ -133,6 +119,16 @@ export interface PlannerTask {
   error?: string;
   updatedAt: number;
 }
+export interface PlannerTimeEntry {
+  key: string;
+  accountId: string;
+  taskKey: string;
+  startedAt: number;
+  endedAt?: number;
+  durationMs?: number;
+  source: "timer" | "manual";
+  note?: string;
+}
 export interface KaitenCompletion {
   key: string;
   accountId: string;
@@ -140,19 +136,6 @@ export interface KaitenCompletion {
   title: string;
   boardId: number;
   completedAt: number;
-}
-export interface PlannerReportSettings {
-  key: string;
-  accountId: string;
-  enabled: boolean;
-  time: string;
-}
-export interface PromptTemplate {
-  key: string;
-  accountId: string;
-  name: string;
-  prompt: string;
-  updatedAt: number;
 }
 export interface Notice {
   key: string;
@@ -171,23 +154,20 @@ export interface Cursor {
   error: string;
   next: number;
   failures: number;
-  cursor?: string;
 }
 export const emptyProfile: Profile = {
   name: "",
   surname: "",
-  patronymic: "",
+  kaitenId: "",
   login: "",
   aliases: "",
-  yandexId: "",
-  kaitenId: "",
+  keywords: "",
+  timezone: "Europe/Moscow",
+  schedule: "09:00–18:00",
   role: "",
   department: "",
   projects: "",
   systems: "",
-  keywords: "",
-  timezone: "Europe/Moscow",
-  schedule: "09:00–18:00",
 };
 export function newAccount(name: string, demo = false): Account {
   return {
@@ -195,14 +175,10 @@ export function newAccount(name: string, demo = false): Account {
     name,
     demo,
     profile: { ...emptyProfile },
-    yandex: false,
     kaiten: "",
-    setupCompleted: false,
-    chatIds: [],
     boardIds: [],
     enabled: false,
     interval: 5,
-    retention: 30,
     notifications: true,
     quietStart: "22:00",
     quietEnd: "08:00",

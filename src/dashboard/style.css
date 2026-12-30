@@ -964,6 +964,66 @@ header {
 .planner-task-done small {
   opacity: 0.7;
 }
+.planner-time-tracker {
+  margin-top: 9px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.planner-time-tracker summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  list-style-position: inside;
+}
+.planner-time-tracker summary strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.time-running {
+  color: #159570;
+}
+.planner-time-body {
+  display: grid;
+  gap: 9px;
+  margin-top: 9px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.planner-time-manual,
+.planner-time-entries li {
+  display: flex;
+  align-items: end;
+  gap: 7px;
+}
+.planner-time-manual label {
+  flex: 1;
+  min-width: 90px;
+}
+.planner-time-manual input,
+.planner-time-entries input {
+  width: 90px;
+}
+.planner-time-entries {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.planner-time-entries li {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.planner-time-entries li > span {
+  flex: 1;
+  min-width: 150px;
+}
+.planner-time-entries button {
+  padding: 5px 8px;
+  font-size: 11px;
+}
 .planner-report {
   grid-column: 1 / -1;
   overflow: hidden;
@@ -984,7 +1044,10 @@ header {
   min-width: 0;
   border: 1px solid var(--line);
   border-radius: 12px;
-  transition: border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+  transition:
+    border-color 160ms ease,
+    transform 160ms ease,
+    box-shadow 160ms ease;
 }
 .planner-report-section:hover {
   border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
@@ -1194,28 +1257,6 @@ header {
 }
 .connected-service button {
   margin-left: auto;
-}
-.yandex-auth {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.yandex-auth input[readonly] {
-  font-size: 19px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-}
-.yandex-qr {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: #fff;
-  color: #202538;
-  font-size: 12px;
-  text-align: center;
 }
 .form textarea {
   min-height: 110px;

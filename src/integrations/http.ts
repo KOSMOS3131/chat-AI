@@ -9,11 +9,8 @@ export class ApiError extends Error {
 }
 
 const MAX_IN_FLIGHT_PER_ORIGIN = 4;
-// Telemost does not publish an RPS quota, so keep its requests at 10 per
-// second. Kaiten documents a 50 per second limit; pace at that ceiling.
-function minRequestSpacing(origin: string) {
-  return origin === "https://cloud-api.yandex.net" ? 100 : 20;
-}
+// Kaiten documents a 50 requests per second limit.
+const minRequestSpacing = 20;
 const originState = new Map<
   string,
   {
@@ -44,7 +41,7 @@ async function acquire(origin: string) {
   }
   state.inFlight++;
   const startAt = Math.max(Date.now(), state.blockedUntil, state.nextRequestAt);
-  state.nextRequestAt = startAt + minRequestSpacing(origin);
+  state.nextRequestAt = startAt + minRequestSpacing;
   const delay = startAt - Date.now();
   if (delay > 0) await wait(delay);
   return () => {
@@ -97,10 +94,11 @@ export async function request<T>(
   }
   if (!response.ok) {
     const retry = response.status === 429 ? retryDelay(response) : 0;
-    if (retry) stateFor(origin).blockedUntil = Math.max(
-      stateFor(origin).blockedUntil,
-      Date.now() + retry,
-    );
+    if (retry)
+      stateFor(origin).blockedUntil = Math.max(
+        stateFor(origin).blockedUntil,
+        Date.now() + retry,
+      );
     release();
     throw new ApiError(response.status, retry / 1000);
   }

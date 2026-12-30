@@ -1,6 +1,6 @@
 import { platformStorage } from "../platform";
 import type { SecretKind } from "./index";
-import { secret, setSecret, clearSecrets, yandexAuthorization } from "./index";
+import { secret, setSecret, clearSecrets } from "./index";
 const prefix = (id: string) => "vault:" + id;
 const bytes = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const encode = (b: ArrayBuffer | Uint8Array) =>
@@ -21,19 +21,15 @@ async function derive(password: string, salt: Uint8Array<ArrayBuffer>) {
     ["encrypt", "decrypt"],
   );
 }
-const kinds: SecretKind[] = ["yandex", "kaiten", "ai"];
+const kinds: SecretKind[] = ["kaiten", "ai"];
 export async function saveVault(id: string, password: string) {
   if (password.length < 12)
     throw Error("Пароль должен содержать минимум 12 символов");
-  const data: Partial<
-    Record<SecretKind | "aiOrigin" | "yandexExpiry", string>
-  > = {};
+  const data: Partial<Record<SecretKind | "aiOrigin", string>> = {};
   const origin = (await platformStorage.session.get("ai-origin:" + id))[
     "ai-origin:" + id
   ];
   if (typeof origin === "string") data.aiOrigin = origin;
-  const expiry = (await yandexAuthorization(id))?.expires;
-  if (typeof expiry === "number") data.yandexExpiry = String(expiry);
   for (const k of kinds) {
     const value = await secret(id, k);
     if (value) data[k] = value;
@@ -71,18 +67,13 @@ export async function unlockVault(id: string, password: string) {
       bytes(entry.cipher),
     );
     const data = JSON.parse(new TextDecoder().decode(plain)) as Partial<
-      Record<SecretKind | "aiOrigin" | "yandexExpiry", string>
+      Record<SecretKind | "aiOrigin", string>
     >;
     if (data.aiOrigin)
       await platformStorage.session.set({ ["ai-origin:" + id]: data.aiOrigin });
     for (const k of kinds) {
       if (data[k] && !entry.excluded?.includes(k))
-        await setSecret(
-          id,
-          k,
-          data[k]!,
-          k === "yandex" ? Number(data.yandexExpiry || 0) : 0,
-        );
+        await setSecret(id, k, data[k]!);
     }
   } catch {
     throw Error("Неверный пароль или повреждённое хранилище");
