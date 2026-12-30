@@ -1,3 +1,7 @@
+# 0.1.58
+
+- Refined the daily summary with clearer cards, counts, source labels, and empty states.
+
 # 0.1.54
 
 - Keep the planner task form in normal page flow so it does not cover the board while scrolling.

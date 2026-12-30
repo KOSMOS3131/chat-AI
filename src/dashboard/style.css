@@ -966,30 +966,51 @@ header {
 }
 .planner-report {
   grid-column: 1 / -1;
+  overflow: hidden;
+  border-radius: 16px;
+  box-shadow: 0 12px 36px rgb(22 26 44 / 8%);
 }
 .planner-report-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
-  background: var(--line);
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  gap: 12px;
+  padding: 18px;
+  background: color-mix(in srgb, var(--bg) 45%, var(--panel));
 }
 .planner-report-section {
-  padding: 14px 18px;
+  position: relative;
+  padding: 17px 18px;
   background: var(--panel);
   min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  transition: border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+.planner-report-section:hover {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgb(20 24 40 / 7%);
 }
 .planner-report-section h3 {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0 0 9px;
-  font-size: 14px;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 650;
 }
 .planner-report-section h3 span {
-  color: var(--muted);
-  font-size: 12px;
+  display: grid;
+  place-items: center;
+  min-width: 25px;
+  height: 25px;
+  padding: 0 7px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--soft);
+  font-size: 11px;
+  font-weight: 700;
 }
 .planner-report-section ul {
   list-style: none;
@@ -999,25 +1020,38 @@ header {
 .planner-report-section li {
   display: flex;
   justify-content: space-between;
+  align-items: flex-start;
   gap: 12px;
-  padding: 6px 0;
+  padding: 10px 0;
   border-top: 1px solid var(--line);
 }
 .planner-report-section li strong {
   overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
 }
 .planner-report-section li small {
   flex: 0 0 auto;
   color: var(--muted);
+  font-size: 11px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg) 65%, var(--panel));
 }
 .planner-report-section > .muted {
   margin: 0;
+  padding: 11px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 65%, var(--panel));
+  font-size: 12px;
 }
 .planner-report-settings {
   display: flex;
   align-items: center;
-  gap: 18px;
-  padding: 14px 18px 0;
+  gap: 20px;
+  margin: 0 18px;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--line);
 }
 .planner-report-settings label:last-child {
   display: flex;
@@ -1031,9 +1065,10 @@ header {
   padding: 7px 9px;
 }
 .planner-report-note {
-  margin: 10px 18px 14px;
+  margin: 12px 18px 18px;
   color: var(--muted);
   font-size: 11px;
+  line-height: 1.55;
 }
 @media (max-width: 900px) {
   .planner-layout {
@@ -1047,6 +1082,8 @@ header {
   }
   .planner-report-grid {
     grid-template-columns: 1fr;
+    padding: 12px;
+    gap: 9px;
   }
   .planner-report-settings {
     flex-wrap: wrap;
