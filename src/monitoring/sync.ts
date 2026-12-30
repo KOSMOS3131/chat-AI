@@ -8,6 +8,22 @@ import { classify } from "./classify";
 import type { Account, Chat } from "../types";
 const active = new Map<string, Promise<void>>();
 let paused = false;
+async function forEachConcurrent<T>(
+  items: T[],
+  concurrency: number,
+  run: (item: T) => Promise<void>,
+) {
+  let next = 0;
+  const results = await Promise.allSettled(
+    Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+      while (next < items.length) await run(items[next++]);
+    }),
+  );
+  const failed = results.find(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  if (failed) throw failed.reason;
+}
 async function service(
   a: Account,
   name: string,
@@ -192,7 +208,7 @@ async function runMessageSync(a: Account, force: boolean) {
       throw new ApiError(401);
     const chats = await yandex.chats(current, authorization.token, current.includePrivateChats);
     await db.chats.bulkPut(chats);
-    for (const chat of chats) {
+    await forEachConcurrent(chats, 3, async (chat) => {
       // The first sync walks back through retained history. Later runs normally
       // fetch only the recent overlap and any pages newer than the saved cursor.
       for (let batch = 0; batch < 100; batch++) {
@@ -202,7 +218,7 @@ async function runMessageSync(a: Account, force: boolean) {
         const after = (await db.cursors.get(cursorKey))?.cursor;
         if (!after || after === before) break;
       }
-    }
+    });
   }, force);
 }
 export function syncMessages(a: Account, force = false): Promise<void> {
@@ -309,10 +325,10 @@ async function runSync(a: Account, force: boolean) {
           }
         }
         await db.chats.bulkPut(chats);
-        for (const c of chats) {
+        await forEachConcurrent(chats, 3, async (c) => {
           await syncChat(a, c, t);
           await syncUnread(a, c, t);
-        }
+        });
       },
       force,
     );

@@ -1,3 +1,7 @@
+# 0.1.52
+
+- Speed up Telemost synchronization by processing chats concurrently.
+
 # 0.1.51
 
 - Open assigned Telemost messages through the system URL handler from the desktop app.
