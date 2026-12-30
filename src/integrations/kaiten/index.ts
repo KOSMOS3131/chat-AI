@@ -84,11 +84,16 @@ export async function boards(a: Account, t: string) {
     spaces.push(...page);
     if (page.length < 100) break;
   }
+  const boardsBySpace = await Promise.all(
+    spaces.map(async (space) => ({
+      space,
+      boards: await request<
+        { id: number; title: string; columns?: { id: number; title: string }[] }[]
+      >(base(a) + "/spaces/" + space.id + "/boards", t),
+    })),
+  );
   const byId = new Map<number, Board>();
-  for (const s of spaces) {
-    const bs = await request<
-      { id: number; title: string; columns?: { id: number; title: string }[] }[]
-    >(base(a) + "/spaces/" + s.id + "/boards", t);
+  for (const { space: s, boards: bs } of boardsBySpace) {
     for (const b of bs) {
       const placement = { id: s.id, name: s.title };
       const existing = byId.get(b.id);
@@ -97,12 +102,10 @@ export async function boards(a: Account, t: string) {
           existing.spaces?.push(placement);
         continue;
       }
-      const columns =
-        b.columns ||
-        (await request<{ id: number; title: string }[]>(
-          base(a) + "/boards/" + b.id + "/columns",
-          t,
-        ));
+      const columns = b.columns || await request<{ id: number; title: string }[]>(
+        base(a) + "/boards/" + b.id + "/columns",
+        t,
+      );
       result.push({
         key: key(a.id, b.id),
         accountId: a.id,
@@ -143,7 +146,7 @@ export async function myCompletedCards(a: Account, t: string, userId: string) {
 async function myCardsInStates(a: Account, t: string, userId: string, states: string) {
   if (!/^\d+$/.test(userId)) return [];
   const result = new Map<number, Card>();
-  for (const filter of ["responsible_ids", "member_ids"]) {
+  await Promise.all(["responsible_ids", "member_ids"].map(async (filter) => {
     for (let offset = 0; ; offset += 100) {
       const page = await request<RawCard[]>(
         base(a) + "/cards?" + filter + "=" + encodeURIComponent(userId) +
@@ -166,7 +169,7 @@ async function myCardsInStates(a: Account, t: string, userId: string, states: st
       }
       if (page.length < 100) break;
     }
-  }
+  }));
   return [...result.values()];
 }
 export async function createCard(

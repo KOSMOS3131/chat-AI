@@ -1,3 +1,8 @@
+# 0.1.50
+
+- Speed up Kaiten sync by loading independent spaces and personal card queries in parallel.
+- Show a clear syncing status instead of a progress value that stayed at 0%.
+
 # 0.1.49
 
 - Added a daily planner summary for completed, remaining, overdue, and unscheduled work, with an evening reminder.

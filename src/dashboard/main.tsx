@@ -1679,7 +1679,7 @@ function App() {
                   </p>
                 </div>
                 <button className={`primary ${onlineProgress !== null ? "loading-progress" : ""}`} disabled={busy || onlineProgress !== null} onClick={sync}>
-                  {onlineProgress !== null && <span>{onlineProgress}%</span>}
+                  {onlineProgress !== null && <span>Синхронизация…</span>}
                   <RefreshCw size={16} /> Обновить
                 </button>
               </div>
@@ -1891,7 +1891,7 @@ function App() {
                     <p className="muted">Обновите синхронизацию с Kaiten для загрузки актуальных ответственных, участников и ссылок.</p>
                   )}
                   <div className="panel-head">
-                    {page === "kaiten" && <div className="tasks-heading"><div><h2>Kaiten</h2><p>Ваши активные карточки со всех доступных пространств и досок</p></div><button type="button" className="text-button" disabled={busy || onlineProgress !== null} onClick={sync}><RefreshCw size={14} /> {onlineProgress === null ? "Обновить" : `${onlineProgress}%`}</button></div>}
+                    {page === "kaiten" && <div className="tasks-heading"><div><h2>Kaiten</h2><p>Ваши активные карточки со всех доступных пространств и досок</p></div><button type="button" className="text-button" disabled={busy || onlineProgress !== null} onClick={sync}><RefreshCw size={14} /> {onlineProgress === null ? "Обновить" : "Синхронизация…"}</button></div>}
                     {["tasks", "overdue"].includes(page) && <div className="tasks-heading"><div><h2>{page === "overdue" ? "Просроченные задачи" : "Мои задачи"} <span className="tasks-count">{page === "overdue" ? taskCounts.overdue : displayedMineCount}</span></h2><p>{page === "overdue" ? "Задачи, срок которых уже прошёл" : "Активные задачи, где вы ответственный или участник"}</p></div><div className="task-view-switch" role="group" aria-label="Вид задач"><button className={taskView === "tiles" ? "selected" : ""} aria-pressed={taskView === "tiles"} onClick={() => { setTaskView("tiles"); localStorage.setItem("taskView", "tiles"); }}><LayoutGrid size={15} /> Плитки</button><button className={taskView === "list" ? "selected" : ""} aria-pressed={taskView === "list"} onClick={() => { setTaskView("list"); localStorage.setItem("taskView", "list"); }}><Rows3 size={15} /> Список</button></div></div>}
                     {extension && <div className="search"><Search size={18} /><input placeholder="Поиск по задачам" value={search} onChange={(e) => setSearch(e.target.value)} /></div>}
                     <select aria-label="Роль в задаче" value={taskRole} onChange={(e) => setTaskRole(e.target.value as kaiten.TaskRole)}>

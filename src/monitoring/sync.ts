@@ -336,8 +336,10 @@ async function runSync(a: Account, force: boolean) {
         }
         const boards = await kaiten.boards(a, t);
         await db.boards.bulkPut(boards);
-        const cards = await kaiten.myActiveCards(a, t, notificationAccount.profile.kaitenId);
-        const completedCards = await kaiten.myCompletedCards(a, t, notificationAccount.profile.kaitenId);
+        const [cards, completedCards] = await Promise.all([
+          kaiten.myActiveCards(a, t, notificationAccount.profile.kaitenId),
+          kaiten.myCompletedCards(a, t, notificationAccount.profile.kaitenId),
+        ]);
         const previous = await db.cards.where("accountId").equals(a.id).toArray();
         const old = new Map(previous.map((c) => [c.id, c]));
         const completedAt = Date.now();
