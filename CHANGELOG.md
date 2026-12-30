@@ -1,3 +1,7 @@
+# 0.1.54
+
+- Keep the planner task form in normal page flow so it does not cover the board while scrolling.
+
 # 0.1.53
 
 - Open assigned Telemost messages through the desktop system URL handler.
