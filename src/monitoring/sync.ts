@@ -70,6 +70,7 @@ async function syncChat(a: Account, c: Chat, t: string, threadId?: string, allow
       await db.messages.put({
         ...m,
         resolved: old?.resolved || false,
+        commitmentBlocked: old?.commitmentBlocked || false,
         unread: old?.unread,
       });
       const currentAccount = await db.accounts.get(a.id);
@@ -112,7 +113,7 @@ async function syncChat(a: Account, c: Chat, t: string, threadId?: string, allow
       }
       if (!old && m.category.some((x) => x !== "messages"))
         await notify(a, m.key, "Новое рабочее обращение");
-      if (m.own && m.replyIds?.length) {
+      if (m.replyIds?.length) {
         await db.messages
           .where("accountId")
           .equals(a.id)
@@ -125,17 +126,16 @@ async function syncChat(a: Account, c: Chat, t: string, threadId?: string, allow
           .modify({ resolved: true });
       }
     }
-    const ownReplies = page.messages
-      .filter((m) => m.own)
+    const repliedToIds = page.messages
       .flatMap((m) => m.replyIds || []);
-    if (ownReplies.length)
+    if (repliedToIds.length)
       await db.messages
         .where("accountId")
         .equals(a.id)
         .filter(
           (r) =>
             r.chatId === c.id &&
-            ownReplies.includes(r.id) &&
+            repliedToIds.includes(r.id) &&
             r.category.includes("questions"),
         )
         .modify({ resolved: true });
@@ -213,9 +213,11 @@ export function syncMessages(a: Account, force = false): Promise<void> {
   return task;
 }
 export function sync(a: Account, force = false): Promise<void> {
-  void a;
-  void force;
-  return Promise.resolve();
+  const existing = active.get(a.id);
+  if (existing) return existing;
+  const task = runSync(a, force).finally(() => active.delete(a.id));
+  active.set(a.id, task);
+  return task;
 }
 export async function awaitSync(id: string) {
   await active.get(id);
@@ -228,8 +230,18 @@ export function resumeMonitoring() {
   paused = false;
 }
 async function runSync(a: Account, force: boolean) {
+  if (paused) return;
   const current = await db.accounts.get(a.id);
   if (!current || (!force && !current.enabled)) return;
+  if (!force) {
+    const now = Date.now();
+    const services = [
+      ...(current.yandex ? ["Телемост"] : []),
+      ...(current.kaiten ? ["Kaiten"] : []),
+    ];
+    const due = await Promise.all(services.map((name) => db.cursors.get(key(a.id, name))));
+    if (due.length && due.every((cursor) => cursor && cursor.next > now)) return;
+  }
   const savedChats = new Map(
     (await db.chats.where("accountId").equals(a.id).toArray()).map((chat) => [
       chat.id,
@@ -325,8 +337,27 @@ async function runSync(a: Account, force: boolean) {
         const boards = await kaiten.boards(a, t);
         await db.boards.bulkPut(boards);
         const cards = await kaiten.myActiveCards(a, t, notificationAccount.profile.kaitenId);
+        const completedCards = await kaiten.myCompletedCards(a, t, notificationAccount.profile.kaitenId);
         const previous = await db.cards.where("accountId").equals(a.id).toArray();
         const old = new Map(previous.map((c) => [c.id, c]));
+        const completedAt = Date.now();
+        for (const card of completedCards) {
+          const before = old.get(card.id);
+          if (before && !before.done) {
+            const day = new Date(completedAt).toLocaleDateString("en-CA");
+            const completionKey = key(a.id, "kaiten-completed:" + card.id + ":" + day);
+            if (!(await db.kaitenCompletions.get(completionKey))) {
+              await db.kaitenCompletions.put({
+                key: completionKey,
+                accountId: a.id,
+                cardId: card.id,
+                title: card.title,
+                boardId: card.boardId,
+                completedAt,
+              });
+            }
+          }
+        }
         await db.transaction("rw", db.cards, async () => {
           await db.cards.where("accountId").equals(a.id).delete();
           await db.cards.bulkPut(cards);
@@ -385,7 +416,17 @@ async function runSync(a: Account, force: boolean) {
 export async function tick() {
   for (const a of await db.accounts.toArray()) {
     await plannerReminders(a);
+    await plannerReportReminder(a);
   }
+}
+async function plannerReportReminder(a: Account) {
+  const settings = await db.plannerReportSettings.get(a.id);
+  if (!settings?.enabled || !/^\d{2}:\d{2}$/.test(settings.time)) return;
+  const now = new Date();
+  const [hours, minutes] = settings.time.split(":").map(Number);
+  if (now.getHours() * 60 + now.getMinutes() < hours * 60 + minutes) return;
+  const day = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
+  await notify(a, "planner-report:" + day, "В планировщике готова сводка обещаний и задач");
 }
 async function plannerReminders(a: Account) {
   const due = await db.plannerTasks

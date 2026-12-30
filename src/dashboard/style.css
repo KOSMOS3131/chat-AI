@@ -577,6 +577,25 @@ header {
 .message-actions {
   margin-top: 7px;
 }
+.reply-composer {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 90%, var(--bg));
+}
+.reply-composer label,
+.reply-composer small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.reply-composer textarea {
+  width: 100%;
+  min-height: 84px;
+  resize: vertical;
+}
 .meeting-summary-heading,
 .meeting-summary-filters,
 .meeting-summary-counts {
@@ -830,6 +849,15 @@ header {
   display: flex;
   gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
+}
+.planner-kaiten-submit {
+  border-color: var(--accent, #8b7cf6);
+  color: #d7d0ff;
+  background: rgba(139, 124, 246, 0.12);
+}
+.planner-kaiten-submit:hover:not(:disabled) {
+  background: rgba(139, 124, 246, 0.2);
 }
 .planner-month-actions button {
   padding: 7px;
@@ -926,6 +954,77 @@ header {
 .planner-task-done small {
   opacity: 0.7;
 }
+.planner-report {
+  grid-column: 1 / -1;
+}
+.planner-report-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.planner-report-section {
+  padding: 14px 18px;
+  background: var(--panel);
+  min-width: 0;
+}
+.planner-report-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 9px;
+  font-size: 14px;
+}
+.planner-report-section h3 span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.planner-report-section ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.planner-report-section li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.planner-report-section li strong {
+  overflow-wrap: anywhere;
+}
+.planner-report-section li small {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+.planner-report-section > .muted {
+  margin: 0;
+}
+.planner-report-settings {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 14px 18px 0;
+}
+.planner-report-settings label:last-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.planner-report-settings input[type="time"] {
+  width: 110px;
+  padding: 7px 9px;
+}
+.planner-report-note {
+  margin: 10px 18px 14px;
+  color: var(--muted);
+  font-size: 11px;
+}
 @media (max-width: 900px) {
   .planner-layout {
     grid-template-columns: 1fr;
@@ -934,6 +1033,12 @@ header {
     position: static;
   }
   .planner-task {
+    flex-wrap: wrap;
+  }
+  .planner-report-grid {
+    grid-template-columns: 1fr;
+  }
+  .planner-report-settings {
     flex-wrap: wrap;
   }
 }

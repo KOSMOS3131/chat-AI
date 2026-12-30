@@ -135,13 +135,19 @@ export async function cards(
   }
 }
 export async function myActiveCards(a: Account, t: string, userId: string) {
+  return myCardsInStates(a, t, userId, "1,2");
+}
+export async function myCompletedCards(a: Account, t: string, userId: string) {
+  return myCardsInStates(a, t, userId, "3");
+}
+async function myCardsInStates(a: Account, t: string, userId: string, states: string) {
   if (!/^\d+$/.test(userId)) return [];
   const result = new Map<number, Card>();
   for (const filter of ["responsible_ids", "member_ids"]) {
     for (let offset = 0; ; offset += 100) {
       const page = await request<RawCard[]>(
         base(a) + "/cards?" + filter + "=" + encodeURIComponent(userId) +
-          "&states=1,2&additional_card_fields=description&limit=100&offset=" + offset,
+          "&states=" + states + "&additional_card_fields=description&limit=100&offset=" + offset,
         t,
       );
       for (const raw of page) {
@@ -151,7 +157,12 @@ export async function myActiveCards(a: Account, t: string, userId: string) {
         if (filter === "member_ids" && !card.participantIds?.includes(Number(userId))) {
           card.participantIds = [...(card.participantIds ?? []), Number(userId)];
         }
-        if (isMyTask(a, card)) result.set(card.id, card);
+        if (filter === "responsible_ids" && card.responsibleId == null) {
+          card.responsibleId = Number(userId);
+        }
+        const responsible = a.demo || (!!userId && card.responsibleId != null && String(card.responsibleId) === userId);
+        const participant = !!userId && !!card.participantIds?.some((id) => String(id) === userId);
+        if (responsible || participant) result.set(card.id, card);
       }
       if (page.length < 100) break;
     }

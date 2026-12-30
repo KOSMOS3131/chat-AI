@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QRCodeSVG } from "qrcode.react";
+import { disable as disableAutostart, enable as enableAutostart, isEnabled as isAutostartEnabled } from "@tauri-apps/plugin-autostart";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   Activity,
@@ -61,13 +62,13 @@ import {
   deleteVault,
   excludeVaultSecret,
 } from "../security/vault";
-import * as yandex from "../integrations/yandex";
 import {
   beginOAuth,
   finishOAuth,
   pendingOAuthUrl,
   yandexClientId,
 } from "../integrations/yandex/oauth";
+import * as yandex from "../integrations/yandex";
 import * as kaiten from "../integrations/kaiten";
 import { answer } from "../ai";
 import { report, csv, markdown, download } from "../reports";
@@ -75,7 +76,7 @@ import { badge } from "../notifications";
 import { classify, hasDirectMention } from "../monitoring/classify";
 import { desktop, platformStorage, openExternal, confirmAction } from "../platform";
 import { useDesktopUpdates } from "../platform/updates";
-import { awaitSync, syncMessages, tick } from "../monitoring/sync";
+import { awaitSync, sync as syncAccount, tick } from "../monitoring/sync";
 import "./style.css";
 const mode = document.body.dataset.mode || "index";
 const extension = !desktop && !!globalThis.chrome?.runtime?.id;
@@ -155,6 +156,8 @@ function App() {
   const [meetingDay, setMeetingDay] = useState("latest");
   const [meetingCategory, setMeetingCategory] = useState("all");
   const [focusedMessageKey, setFocusedMessageKey] = useState("");
+  const [replyToKey, setReplyToKey] = useState("");
+  const [replyDraft, setReplyDraft] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -252,6 +255,14 @@ function App() {
     async () => (await db.plannerTasks.where("accountId").equals(id).sortBy("updatedAt")).reverse(),
     [id],
   ) || [];
+  const kaitenCompletions = useLiveQuery(
+    () => db.kaitenCompletions.where("accountId").equals(id).toArray(),
+    [id],
+  ) || [];
+  const plannerReportSettings = useLiveQuery(
+    () => db.plannerReportSettings.get(id),
+    [id],
+  );
   const [plannerTitle, setPlannerTitle] = useState("");
   const [plannerDescription, setPlannerDescription] = useState("");
   const [plannerDue, setPlannerDue] = useState("");
@@ -260,6 +271,7 @@ function App() {
   const [plannerBoardId, setPlannerBoardId] = useState(0);
   const [plannerColumnId, setPlannerColumnId] = useState(0);
   const [plannerBoardSearch, setPlannerBoardSearch] = useState("");
+  const [autoStartEnabled, setAutoStartEnabled] = useState(false);
   const [plannerMonth, setPlannerMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [plannerSelectedDay, setPlannerSelectedDay] = useState(() => localDayKey(new Date()));
   const [plannerView, setPlannerView] = useState<"day" | "today" | "upcoming" | "unscheduled" | "all">("all");
@@ -296,48 +308,22 @@ function App() {
   async function loadOnlineData(account: Account) {
     setOnlineProgress(0);
     setStatus("");
-    const newMessages: Message[] = [];
-    const newCards: Card[] = [];
     try {
-      if (account.yandex) {
-        await syncMessages(account, true);
-        const [chatList, storedMessages, telemostCursor] = await Promise.all([
-          db.chats.where("accountId").equals(account.id).toArray(),
-          db.messages.where("accountId").equals(account.id).toArray(),
-          db.cursors.get(account.id + ":Телемост"),
-        ]);
-        setOnlineChats(chatList);
-        newMessages.push(...storedMessages);
-        setOnlineProgress(85);
-        if (telemostCursor?.error) setStatus(telemostCursor.error);
-      }
-      if (account.kaiten) {
-        if (!account.yandex) setOnlineProgress(85);
-        const token = await secret(account.id, "kaiten");
-        if (!token) throw new Error("Нет авторизации Kaiten");
-        let userId = account.profile.kaitenId.trim();
-        if (!userId) {
-          userId = String((await kaiten.currentUser(account, token)).id);
-          await db.accounts.update(account.id, { "profile.kaitenId": userId });
-        }
-        const latestBoards = await kaiten.boards(account, token);
-        setOnlineBoards(latestBoards);
-        setOnlineProgress(92);
-        const latestCards = await kaiten.myActiveCards(account, token, userId);
-        newCards.push(...latestCards);
-      }
-      newMessages.sort((left, right) => right.time - left.time);
-      const savedMessages = await db.messages
-        .where("accountId")
-        .equals(account.id)
-        .toArray();
-      const savedByKey = new Map(savedMessages.map((message) => [message.key, message]));
-      setOnlineMessages(newMessages.map((message) => {
-        const saved = savedByKey.get(message.key);
-        return saved ? { ...message, resolved: saved.resolved } : message;
-      }));
-      setOnlineCards(newCards);
-      setKaitenTasks({ accountId: account.id, cards: newCards });
+      await syncAccount(account, true);
+      const [chatList, storedMessages, storedCards, storedBoards, serviceCursors] = await Promise.all([
+        db.chats.where("accountId").equals(account.id).toArray(),
+        db.messages.where("accountId").equals(account.id).toArray(),
+        db.cards.where("accountId").equals(account.id).toArray(),
+        db.boards.where("accountId").equals(account.id).toArray(),
+        db.cursors.where("accountId").equals(account.id).toArray(),
+      ]);
+      setOnlineChats(chatList);
+      setOnlineMessages(storedMessages.sort((left, right) => right.time - left.time));
+      setOnlineCards(storedCards);
+      setKaitenTasks({ accountId: account.id, cards: storedCards });
+      setOnlineBoards(storedBoards);
+      const errors = serviceCursors.filter((cursor) => !cursor.service.startsWith("chat:") && cursor.error);
+      if (errors.length) setStatus(errors.map((cursor) => `${cursor.service}: ${cursor.error}`).join(" · "));
       setOnlineProgress(100);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Не удалось загрузить данные онлайн");
@@ -361,29 +347,43 @@ function App() {
     }
   }, [a?.id]);
   useEffect(() => {
-    if (!desktop || !a || a.demo || !a.yandex || !a.enabled) return;
+    if (!desktop || !a || a.demo) return;
     let running = false;
     const refreshMessages = async () => {
       if (running) return;
       running = true;
       try {
-        await syncMessages(a);
-        const [storedMessages, telemostCursor] = await Promise.all([
+        await syncAccount(a);
+        await tick();
+        const [storedMessages, storedCards, serviceCursors] = await Promise.all([
           db.messages.where("accountId").equals(a.id).toArray(),
-          db.cursors.get(a.id + ":Телемост"),
+          db.cards.where("accountId").equals(a.id).toArray(),
+          db.cursors.where("accountId").equals(a.id).toArray(),
         ]);
         setOnlineMessages((current) => [
           ...current.filter((message) => message.accountId !== a.id),
           ...storedMessages,
         ]);
-        if (telemostCursor?.error) setStatus(telemostCursor.error);
+        setOnlineCards((current) => [...current.filter((card) => card.accountId !== a.id), ...storedCards]);
+        setKaitenTasks({ accountId: a.id, cards: storedCards });
+        const errors = serviceCursors.filter((cursor) => !cursor.service.startsWith("chat:") && cursor.error);
+        setStatus(errors.map((cursor) => `${cursor.service}: ${cursor.error}`).join(" · "));
+      } catch {
+        setStatus("Не удалось обновить состояние мониторинга. Проверьте подключения в диагностике.");
       } finally {
         running = false;
       }
     };
     const timer = window.setInterval(() => void refreshMessages(), 60000);
-    return () => window.clearInterval(timer);
-  }, [a?.id, a?.enabled, a?.interval, a?.yandex]);
+    const onWake = () => { if (document.visibilityState === "visible") void refreshMessages(); };
+    window.addEventListener("focus", onWake);
+    document.addEventListener("visibilitychange", onWake);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onWake);
+      document.removeEventListener("visibilitychange", onWake);
+    };
+  }, [a?.id, a?.demo, a?.enabled, a?.interval, a?.yandex, a?.kaiten]);
   useEffect(() => {
     let hiddenIds: number[] = [];
     try {
@@ -486,6 +486,19 @@ function App() {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("theme", theme);
   }, [theme]);
+  useEffect(() => {
+    if (!desktop) return;
+    let active = true;
+    void isAutostartEnabled()
+      .then((enabled) => { if (active) setAutoStartEnabled(enabled); })
+      .catch(() => { if (active) setStatus("Не удалось прочитать настройку запуска вместе с Windows"); });
+    return () => { active = false; };
+  }, []);
+  async function setAutoStart(enabled: boolean) {
+    if (enabled) await enableAutostart();
+    else await disableAutostart();
+    setAutoStartEnabled(enabled);
+  }
   useEffect(() => {
     function accountChanged(event: StorageEvent) {
       if (event.key === "active") setActive(event.newValue || "");
@@ -712,6 +725,62 @@ function App() {
     return !cards.find((card) => card.id === task.createdCardId)?.done;
   });
   const plannerSidebarCount = activePlannerTasks.filter((task) => !task.completedAt).length;
+  const todayKey = localDayKey(new Date());
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  const todayEnd = new Date(todayStart);
+  todayEnd.setDate(todayEnd.getDate() + 1);
+  const todayCompletedPlanner = plannerTasks.filter((task) =>
+    !!task.completedAt && task.completedAt >= todayStart.getTime() && task.completedAt < todayEnd.getTime(),
+  );
+  const todayCompletedKaiten = kaitenCompletions.filter((item) =>
+    item.completedAt >= todayStart.getTime() && item.completedAt < todayEnd.getTime(),
+  );
+  const taskKaitenId = (task: PlannerTask) => task.createdCardId ?? task.kaitenCardId;
+  const todayRemainingPlanner = activePlannerTasks.filter((task) =>
+    !task.completedAt && task.due === todayKey && !taskKaitenId(task),
+  );
+  const todayRemainingKaiten = cards.filter((card) =>
+    !card.done && card.due === todayKey && !plannerTasks.some((task) => !!task.completedAt && taskKaitenId(task) === card.id),
+  );
+  const overduePlanner = activePlannerTasks.filter((task) =>
+    !task.completedAt && !!task.due && task.due < todayKey && !taskKaitenId(task),
+  );
+  const overdueKaiten = cards.filter((card) =>
+    !card.done && !!card.due && card.due < todayKey && !plannerTasks.some((task) => !!task.completedAt && taskKaitenId(task) === card.id),
+  );
+  const unscheduledPlanner = activePlannerTasks.filter((task) => !task.completedAt && !task.due && !taskKaitenId(task));
+  const reportRows = [
+    ...todayCompletedPlanner.map((task) => ({ title: task.title, source: taskKaitenId(task) ? "Kaiten" : "Планировщик" })),
+    ...todayCompletedKaiten.filter((item) => !todayCompletedPlanner.some((task) => taskKaitenId(task) === item.cardId)).map((item) => ({ title: item.title, source: "Kaiten" })),
+  ];
+  const remainingRows = [
+    ...todayRemainingPlanner.map((task) => ({ title: task.title, source: "Планировщик" })),
+    ...todayRemainingKaiten.map((card) => ({ title: card.title, source: "Kaiten" })),
+  ];
+  const overdueRows = [
+    ...overduePlanner.map((task) => ({ title: task.title, source: "Планировщик" })),
+    ...overdueKaiten.map((card) => ({ title: card.title, source: "Kaiten" })),
+  ];
+  const unscheduledRows = unscheduledPlanner.map((task) => ({ title: task.title, source: "Планировщик" }));
+  const todayCommitments = messages.filter((message) =>
+    message.own &&
+    message.category.includes("commitments") &&
+    localDayKey(new Date(message.time)) === todayKey,
+  );
+  const commitmentRow = (message: Message) => ({
+    title: `${message.chatName}: ${message.text}`,
+    source: "Обещание",
+  });
+  const completedCommitments = todayCommitments.filter((message) => message.resolved).map(commitmentRow);
+  const blockedCommitments = todayCommitments.filter((message) => !message.resolved && message.commitmentBlocked).map(commitmentRow);
+  const openCommitments = todayCommitments.filter((message) => !message.resolved && !message.commitmentBlocked).map(commitmentRow);
+  const reportSection = (title: string, rows: { title: string; source: string }[]) => (
+    <div className="planner-report-section" key={title}>
+      <h3>{title} <span>{rows.length}</span></h3>
+      {rows.length ? <ul>{rows.map((row, index) => <li key={row.source + row.title + index}><strong>{row.title}</strong><small>{row.source}</small></li>)}</ul> : <p className="muted">Нет задач</p>}
+    </div>
+  );
   const count = (p: string) => {
     if (p === "meetings") return messageCounts.$meeting || 0;
     if (p === "overdue") return taskCounts.overdue;
@@ -785,6 +854,8 @@ function App() {
   async function savePlannerTask(event: React.FormEvent) {
     event.preventDefault();
     if (!a || !plannerTitle.trim()) return;
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const createInKaiten = submitter?.value === "kaiten";
     const existing = plannerEditingKey ? plannerTasks.find((item) => item.key === plannerEditingKey) : undefined;
     const reminderAt = plannerReminder ? new Date(plannerReminder).getTime() : undefined;
     const task: PlannerTask = {
@@ -793,6 +864,7 @@ function App() {
       id: existing?.id || crypto.randomUUID(),
       title: plannerTitle.trim(),
       description: plannerDescription.trim(),
+      ...(existing?.sourceMessageKey ? { sourceMessageKey: existing.sourceMessageKey } : {}),
       due: plannerDue,
       ...(reminderAt ? { remindAt: reminderAt } : {}),
       ...(existing && existing.remindAt === reminderAt && existing.remindedAt
@@ -804,14 +876,56 @@ function App() {
       state: existing?.state || "draft",
       updatedAt: Date.now(),
     };
+    if (createInKaiten && (!task.boardId || !task.columnId)) throw Error("Выберите доску и колонку перед созданием задачи в Kaiten");
     if (existing) await db.plannerTasks.put(task);
     else await db.plannerTasks.add(task);
+    if (createInKaiten) await createPlannerTask(task);
     setPlannerTitle("");
     setPlannerDescription("");
     setPlannerDue("");
     setPlannerReminder("");
     setPlannerEditingKey("");
     setPlannerBoardSearch("");
+  }
+  async function addMessageToPlanner(message: Message) {
+    if (!a) return;
+    let task = plannerTasks.find((item) => item.sourceMessageKey === message.key);
+    if (!task) {
+      const id = crypto.randomUUID();
+      task = {
+        key: a.id + ":" + id,
+        accountId: a.id,
+        id,
+        sourceMessageKey: message.key,
+        title: message.text.slice(0, 160),
+        description: `${message.reason} · ${message.chatName}\n\n${message.text}`,
+        due: "",
+        boardId: 0,
+        columnId: 0,
+        state: "draft",
+        updatedAt: Date.now(),
+      };
+      await db.plannerTasks.add(task);
+    }
+    setPlannerEditingKey(task.key);
+    setPlannerTitle(task.title);
+    setPlannerDescription(task.description);
+    setPlannerDue(task.due);
+    setPlannerReminder(task.remindAt ? localDateTimeValue(task.remindAt) : "");
+    setPlannerBoardId(task.boardId);
+    setPlannerColumnId(task.columnId);
+    setPlannerBoardSearch(boards.find((board) => board.id === task.boardId)?.name || "");
+    setPlannerView("all");
+    setPage("planner");
+  }
+  async function openMessageSource(messageKey: string) {
+    const source = await db.messages.get(messageKey);
+    if (!source) return;
+    setFocusedMessageKey(source.key);
+    setPage("messages");
+    setChatFilter(source.chatId);
+    setSearch("");
+    setUnreadOnly(false);
   }
   async function addKaitenTaskToPlanner(card: Card) {
     if (!a) return;
@@ -863,6 +977,27 @@ function App() {
   async function setPlannerCompleted(task: PlannerTask, completed: boolean) {
     await db.plannerTasks.update(task.key, { completedAt: completed ? Date.now() : undefined, updatedAt: Date.now() });
   }
+  async function copyDailyReport() {
+    const date = new Date().toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+    const sectionText = (title: string, rows: { title: string; source: string }[]) =>
+      `${title} (${rows.length})\n${rows.length ? rows.map((row) => `- [${row.source}] ${row.title}`).join("\n") : "- Нет задач"}`;
+    const text = [
+      `Сводка за ${date}`,
+      sectionText("Выполнено сегодня", reportRows),
+      sectionText("Обещания выполнены", completedCommitments),
+      sectionText("Обещания не подтверждены", openCommitments),
+      sectionText("Обещания зависли", blockedCommitments),
+      sectionText("Осталось на сегодня", remainingRows),
+      sectionText("Просрочено", overdueRows),
+      sectionText("Без срока", unscheduledRows),
+    ].join("\n\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus("Сводка дня скопирована");
+    } catch {
+      setStatus("Не удалось скопировать сводку. Проверьте разрешение на буфер обмена.");
+    }
+  }
   async function movePlannerTask(task: PlannerTask, due: string) {
     await db.plannerTasks.update(task.key, { due, updatedAt: Date.now() });
     if (due) {
@@ -886,12 +1021,23 @@ function App() {
     const token = await secret(a.id, "kaiten");
     if (!token) throw Error("Требуется авторизация Kaiten");
     await db.plannerTasks.update(task.key, { state: "creating", error: "", updatedAt: Date.now() });
+    let createdCardId: number | undefined;
     try {
       const card = await kaiten.createPlannerCard(a, token, task, boards.find((board) => board.id === task.boardId));
-      setOnlineCards((current) => [...current.filter((item) => item.id !== card.id), card]);
+      createdCardId = card.id;
       await db.plannerTasks.update(task.key, { state: "created", createdCardId: card.id, error: "", updatedAt: Date.now() });
+      const title = `№${card.id} — ${task.title.trim()}`;
+      const renamedCard = await kaiten.updateCard(a, token, card.id, { title });
+      await db.plannerTasks.update(task.key, { title, error: "", updatedAt: Date.now() });
+      const finalCard = { ...renamedCard, spaceId: card.spaceId };
+      setOnlineCards((current) => [...current.filter((item) => item.id !== finalCard.id), finalCard]);
     } catch (error) {
-      await db.plannerTasks.update(task.key, { state: "error", error: error instanceof Error ? error.message : "Не удалось создать карточку", updatedAt: Date.now() });
+      await db.plannerTasks.update(task.key, {
+        state: createdCardId ? "created" : "error",
+        ...(createdCardId ? { createdCardId } : {}),
+        error: error instanceof Error ? error.message : "Не удалось создать карточку",
+        updatedAt: Date.now(),
+      });
       throw error;
     }
   }
@@ -940,10 +1086,26 @@ function App() {
                 </span>
               </div>
               <div className="message-actions">
+                {a?.yandex && !m.own && (
+                  <button
+                    className="text-button"
+                    onClick={() => {
+                      setReplyToKey(replyToKey === m.key ? "" : m.key);
+                      setReplyDraft("");
+                    }}
+                  >
+                    {replyToKey === m.key ? "Закрыть ответ" : "Ответить"}
+                  </button>
+                )}
                 {page === "meetings" && (() => {
                   const linked = messageLinks.find((link) => link.key === m.key && link.state === "created");
                   const linkedCard = linked && cards.find((card) => card.id === linked.cardId);
-                  return linkedCard ? <span className="meeting-linked-card">Связано с Kaiten: {taskLink(linkedCard)}</span> : null;
+                  const chatPath = m.chatId.split("/").map(encodeURIComponent).join("/");
+                  const telemostUrl = `https://telemost.yandex.ru/chats/${chatPath}?message_id=${encodeURIComponent(m.id)}`;
+                  return <>
+                    {m.category.includes("assignments") && <a className="message-jump" href={telemostUrl} target="_blank" rel="noreferrer">Открыть сообщение в Телемосте</a>}
+                    {linkedCard && <span className="meeting-linked-card">Связано с Kaiten: {taskLink(linkedCard)}</span>}
+                  </>;
                 })()}
                 {m.category.includes("questions") && !m.resolved && (
                   <button
@@ -968,17 +1130,36 @@ function App() {
                   className="text-button"
                   onClick={() => {
                     const resolved = !m.resolved;
-                    void db.messages.put({ ...m, resolved });
-                    setOnlineMessages((current) => current.map((item) => item.key === m.key ? { ...item, resolved } : item));
+                    const commitmentBlocked = resolved ? false : m.commitmentBlocked;
+                    void db.messages.put({ ...m, resolved, commitmentBlocked });
+                    setOnlineMessages((current) => current.map((item) => item.key === m.key ? { ...item, resolved, commitmentBlocked } : item));
                   }}
                 >
                   {m.resolved ? "Вернуть в работу" : "Отметить решённым"}
                 </button>
+                {m.category.includes("commitments") && !m.resolved && (
+                  <button
+                    className="text-button"
+                    onClick={() => {
+                      const commitmentBlocked = !m.commitmentBlocked;
+                      void db.messages.put({ ...m, commitmentBlocked });
+                      setOnlineMessages((current) => current.map((item) => item.key === m.key ? { ...item, commitmentBlocked } : item));
+                    }}
+                  >
+                    {m.commitmentBlocked ? "Снять отметку «зависло»" : "Отметить как зависшее"}
+                  </button>
+                )}
                 {(extension || m.category.includes("assignments")) && (
                   <button className="text-button" onClick={() => startDraft(m)}>
                     Создать карточку
                   </button>
                 )}
+                {(m.category.includes("assignments") || m.category.includes("commitments")) && (() => {
+                  const linkedTask = plannerTasks.find((task) => task.sourceMessageKey === m.key);
+                  return <button className="text-button" onClick={() => void run(() => addMessageToPlanner(m))}>
+                    {linkedTask ? "Открыть в планировщике" : "Добавить в план"}
+                  </button>;
+                })()}
                 {a && a.ai.provider !== "local" && a.ai.consent && (
                   <button
                     className="text-button"
@@ -1022,6 +1203,63 @@ function App() {
                   </button>
                 )}
               </div>
+              {replyToKey === m.key && (
+                <div className="reply-composer">
+                  <label htmlFor={`reply-${m.key}`}>Ответ в чате «{m.chatName}»</label>
+                  <textarea
+                    id={`reply-${m.key}`}
+                    value={replyDraft}
+                    onChange={(event) => setReplyDraft(event.target.value)}
+                    placeholder="Напишите ответ или подготовьте черновик с ИИ"
+                    rows={4}
+                  />
+                  <div className="message-actions">
+                    {a && a.ai.provider !== "local" && a.ai.consent && (
+                      <button
+                        className="text-button"
+                        disabled={busy}
+                        onClick={() => run(async () => {
+                          const draft = await answer(
+                            a,
+                            "Подготовь краткий, вежливый ответ на сообщение. Верни только текст ответа без пояснений.",
+                            [m],
+                            [],
+                          );
+                          setReplyDraft(draft);
+                        })}
+                      >
+                        Подготовить ИИ-черновик
+                      </button>
+                    )}
+                    <button
+                      className="text-button"
+                      disabled={!replyDraft.trim()}
+                      onClick={() => run(async () => {
+                        await navigator.clipboard.writeText(replyDraft.trim());
+                        setStatus("Ответ скопирован. Откройте чат и отправьте его в Телемосте.");
+                      })}
+                    >
+                      Скопировать ответ
+                    </button>
+                    <button
+                      className="primary"
+                      onClick={() => run(async () => {
+                        if (replyDraft.trim()) {
+                          await navigator.clipboard.writeText(replyDraft.trim());
+                        }
+                        const chatPath = m.chatId.split("/").map(encodeURIComponent).join("/");
+                        await openExternal(`https://telemost.yandex.ru/chats/${chatPath}`);
+                        setStatus(replyDraft.trim()
+                          ? "Ответ скопирован. В чате Телемоста нажмите Ctrl+V и отправьте сообщение."
+                          : "Открыл чат в Телемосте.");
+                      })}
+                    >
+                      Открыть чат и скопировать ответ
+                    </button>
+                  </div>
+                  <small>Телемост откроется в выбранном чате. Ответ будет скопирован: вставьте его сочетанием Ctrl+V и отправьте.</small>
+                </div>
+              )}
             </div>
           </article>
         ))
@@ -1742,7 +1980,7 @@ function App() {
                   <form className="panel form planner-form" onSubmit={(event) => void run(() => savePlannerTask(event))}>
                     <h2>{plannerEditingKey ? `Изменить: ${plannerTitle || "задача"}` : "Новая задача"}</h2>
                     {plannerEditingKey && plannerTasks.find((task) => task.key === plannerEditingKey)?.state === "created" && <p className="muted">Изменения сохранятся в планировщике. Уже созданная карточка Kaiten останется без изменений.</p>}
-                    {!a.kaiten && <p className="muted">Задачи можно планировать локально. Подключите Kaiten, когда понадобится импорт.</p>}
+                    {!a.kaiten && <p className="muted">Задача сохранится в планировщике. Для создания в Kaiten подключите интеграцию и выберите доску с колонкой.</p>}
                     <label>Название<input required maxLength={1024} value={plannerTitle} onChange={(event) => setPlannerTitle(event.target.value)} placeholder="Например, подготовить еженедельный отчёт" /></label>
                     <label>Описание<textarea rows={4} maxLength={32768} value={plannerDescription} onChange={(event) => setPlannerDescription(event.target.value)} placeholder="Контекст и ожидаемый результат" /></label>
                     <div className="planner-fields">
@@ -1758,7 +1996,8 @@ function App() {
                       <label>Напомнить<input type="datetime-local" value={plannerReminder} onChange={(event) => setPlannerReminder(event.target.value)} /></label>
                     </div>
                     <div className="planner-form-actions">
-                      <button className="primary" type="submit" disabled={busy || !plannerTitle.trim()}><Plus size={16} /> {plannerEditingKey ? "Сохранить изменения" : "Сохранить локально"}</button>
+                      <button className="primary" type="submit" value="local" disabled={busy || !plannerTitle.trim()}><Plus size={16} /> {plannerEditingKey ? "Сохранить изменения" : "Только локально"}</button>
+                      {!plannerEditingKey && <button className="planner-kaiten-submit" type="submit" value="kaiten" disabled={busy || !plannerTitle.trim() || !a.kaiten || a.demo || !plannerBoardId || !plannerColumnId || !boards.some((board) => board.id === plannerBoardId)}><Plus size={16} /> Локально + Kaiten</button>}
                       {plannerEditingKey && <button type="button" onClick={clearPlannerForm}>Отмена</button>}
                     </div>
                   </form>
@@ -1782,8 +2021,28 @@ function App() {
                       })}
                     </div>
                   </section>
+                  <section className="panel planner-report">
+                    <div className="panel-head">
+                      <div><h2>Сводка дня</h2><p>{new Date().toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })} · Планировщик и Kaiten</p></div>
+                      <button className="primary" onClick={() => void copyDailyReport()}><ClipboardList size={15} /> Скопировать</button>
+                    </div>
+                    <div className="planner-report-grid">
+                      {reportSection("Выполнено сегодня", reportRows)}
+                      {reportSection("Обещания выполнены", completedCommitments)}
+                      {reportSection("Обещания не подтверждены", openCommitments)}
+                      {reportSection("Обещания зависли", blockedCommitments)}
+                      {reportSection("Осталось на сегодня", remainingRows)}
+                      {reportSection("Просрочено", overdueRows)}
+                      {reportSection("Без срока", unscheduledRows)}
+                    </div>
+                    <div className="planner-report-settings">
+                      <label className="check"><input type="checkbox" checked={!!plannerReportSettings?.enabled} onChange={(event) => void db.plannerReportSettings.put({ key: id, accountId: id, enabled: event.target.checked, time: plannerReportSettings?.time || "18:00" })} /> Напоминать вечером открыть сводку</label>
+                      <label>Время<input type="time" value={plannerReportSettings?.time || "18:00"} onChange={(event) => void db.plannerReportSettings.put({ key: id, accountId: id, enabled: !!plannerReportSettings?.enabled, time: event.target.value || "18:00" })} /></label>
+                    </div>
+                    <p className="planner-report-note">Обещание считается выполненным после отметки «Отметить решённым», зависшим — после ручной отметки. Без подтверждения оно попадёт в «Обещания не подтверждены». Напоминание появится, пока приложение работает.</p>
+                  </section>
                   <section className="panel">
-                    <div className="panel-head"><div><h2>{plannerView === "day" ? `Задачи на ${new Date(plannerSelectedDay + "T12:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}` : ({ today: "Сегодня", upcoming: "Ближайшие", unscheduled: "Без срока", all: "Все задачи" }[plannerView])}</h2><p>Задачи сохраняются локально. Импорт в Kaiten выполняется отдельно.</p></div></div>
+                    <div className="panel-head"><div><h2>{plannerView === "day" ? `Задачи на ${new Date(plannerSelectedDay + "T12:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}` : ({ today: "Сегодня", upcoming: "Ближайшие", unscheduled: "Без срока", all: "Все задачи" }[plannerView])}</h2><p>Можно создать задачу локально или сразу добавить её в Kaiten.</p></div></div>
                     <div className="planner-view-tabs">{([["day", "Выбранный день"], ["today", "Сегодня"], ["upcoming", "Ближайшие"], ["unscheduled", "Без срока"], ["all", "Все"]] as const).map(([view, label]) => <button key={view} className={plannerView === view ? "selected" : ""} onClick={() => setPlannerView(view)}>{label}</button>)}</div>
                     {(() => {
                       const today = localDayKey(new Date());
@@ -1798,7 +2057,7 @@ function App() {
                       const card = task.createdCardId ? cards.find((item) => item.id === task.createdCardId) : undefined;
                       return <div className="task planner-task" key={task.key}>
                         <button className={"planner-complete " + (task.completedAt ? "done" : "")} aria-label={task.completedAt ? "Вернуть в активные" : "Завершить задачу"} onClick={() => void run(() => setPlannerCompleted(task, !task.completedAt))}><Check size={16} /></button>
-                        <div className={task.completedAt ? "planner-task-done" : ""}><strong>{task.title}</strong><small>{task.due ? `Срок ${new Date(task.due + "T12:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "short" })} · ` : "Без срока · "}{boards.find((board) => board.id === task.boardId)?.name || "Локальная задача"}{task.remindAt ? " · напоминание " + fmt(task.remindAt) + (task.remindedAt ? " · отправлено" : "") : ""}{task.state === "created" ? " · Kaiten" : task.state === "creating" ? " · результат импорта не подтверждён" : task.state === "error" ? " · ошибка импорта: " + task.error : " · локально"}</small>{card && taskLink(card)}</div>
+                        <div className={task.completedAt ? "planner-task-done" : ""}><strong>{task.title}</strong><small>{task.due ? `Срок ${new Date(task.due + "T12:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "short" })} · ` : "Без срока · "}{boards.find((board) => board.id === task.boardId)?.name || "Локальная задача"}{task.remindAt ? " · напоминание " + fmt(task.remindAt) + (task.remindedAt ? " · отправлено" : "") : ""}{task.state === "created" ? " · Kaiten" : task.state === "creating" ? " · результат импорта не подтверждён" : task.state === "error" ? " · ошибка импорта: " + task.error : " · локально"}</small>{card && taskLink(card)}{task.sourceMessageKey && <button className="text-button" onClick={() => void openMessageSource(task.sourceMessageKey!)}>Исходное сообщение</button>}</div>
                         {task.due !== localDayKey(new Date(Date.now() + 86400000)) && !task.completedAt && <button disabled={busy} onClick={() => void run(() => movePlannerTask(task, localDayKey(new Date(Date.now() + 86400000))))}>На завтра</button>}
                         <button disabled={busy} onClick={() => editPlannerTask(task)}>Изменить</button>
                         {task.state !== "created" && <button className="primary" disabled={busy || a.demo || !a.kaiten || !task.boardId || !task.columnId || !boards.some((board) => board.id === task.boardId)} onClick={() => void run(() => createPlannerTask(task))}><Plus size={14} /> {task.state === "error" ? "Повторить импорт" : "Импортировать"}</button>}
@@ -2248,6 +2507,14 @@ function App() {
                       Разрешаю автоматическое создание
                     </label>
                     </>}
+                    {desktop && <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={autoStartEnabled}
+                        onChange={(event) => void run(() => setAutoStart(event.target.checked))}
+                      />{" "}
+                      Запускать вместе с Windows
+                    </label>}
                     <label className="check">
                       <input
                         type="checkbox"
@@ -2671,9 +2938,13 @@ function App() {
                         <p>
                           {c.error || "Успешно"} ·{" "}
                           {c.last ? fmt(c.last) : "Нет успешных запросов"}
+                          {c.error && c.failures ? ` · ошибок подряд: ${c.failures}` : ""}
+                          {c.error && c.next > Date.now() ? ` · повтор: ${fmt(c.next)}` : ""}
                         </p>
                       </div>
                     ))}
+                  {status && <p role="status">{status}</p>}
+                  {a.enabled ? <p>Мониторинг включён · интервал {a.interval} мин · приложение продолжает работать в трее.</p> : <p>Мониторинг выключен для этого аккаунта.</p>}
                   <p>
                     Сообщений: {messageCounts.$total || 0} · Карточек: {taskCounts.total}
                   </p>

@@ -73,6 +73,7 @@ export interface Message {
   confidence: number;
   reason: string;
   resolved: boolean;
+  commitmentBlocked?: boolean;
   threadId?: string;
   replyIds?: string[];
   unread?: boolean;
@@ -119,6 +120,7 @@ export interface PlannerTask {
   id: string;
   title: string;
   description: string;
+  sourceMessageKey?: string;
   due: string;
   remindAt?: number;
   remindedAt?: number;
@@ -130,6 +132,20 @@ export interface PlannerTask {
   state: "draft" | "creating" | "created" | "error";
   error?: string;
   updatedAt: number;
+}
+export interface KaitenCompletion {
+  key: string;
+  accountId: string;
+  cardId: number;
+  title: string;
+  boardId: number;
+  completedAt: number;
+}
+export interface PlannerReportSettings {
+  key: string;
+  accountId: string;
+  enabled: boolean;
+  time: string;
 }
 export interface PromptTemplate {
   key: string;

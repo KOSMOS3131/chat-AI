@@ -9,6 +9,8 @@ import type {
   Notice,
   Cursor,
   PromptTemplate,
+  KaitenCompletion,
+  PlannerReportSettings,
 } from "../types";
 export interface EncryptedAuthorization {
   iv: Uint8Array<ArrayBuffer>;
@@ -38,6 +40,8 @@ class Database extends Dexie {
     string
   >;
   plannerTasks!: Table<PlannerTask, string>;
+  kaitenCompletions!: Table<KaitenCompletion, string>;
+  plannerReportSettings!: Table<PlannerReportSettings, string>;
   promptTemplates!: Table<PromptTemplate, string>;
   constructor() {
     super("ai-chat-manager");
@@ -65,6 +69,22 @@ class Database extends Dexie {
       .upgrade(async (tx) => {
         await Promise.all(["messages", "chats", "boards", "cards", "links", "notifications", "cursors"].map((name) => tx.table(name).clear()));
       });
+    this.version(7).stores({
+      accounts: "id",
+      messages: "key,accountId,[accountId+time],chatId,*category,[accountId+chatId]",
+      chats: "key,accountId",
+      boards: "key,accountId",
+      cards: "key,accountId,[accountId+boardId]",
+      notifications: "key,accountId,[accountId+time]",
+      cursors: "key,accountId",
+      links: "key,accountId",
+      usage: "key,accountId",
+      rememberedAuth: "accountId",
+      plannerTasks: "key,accountId,[accountId+updatedAt]",
+      promptTemplates: "key,accountId,[accountId+updatedAt]",
+      kaitenCompletions: "key,accountId,[accountId+completedAt]",
+      plannerReportSettings: "key,accountId",
+    });
   }
 }
 export const db = new Database();

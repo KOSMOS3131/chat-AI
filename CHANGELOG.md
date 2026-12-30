@@ -1,3 +1,11 @@
+# 0.1.49
+
+- Added a daily planner summary for completed, remaining, overdue, and unscheduled work, with an evening reminder.
+- Added message replies and links between planner tasks and their source messages.
+- Added Windows autostart and improved scheduled Telemost and Kaiten monitoring.
+- Added completed Kaiten cards to daily summaries and improved personal card selection.
+- Added daily commitment tracking with completed, unconfirmed, and blocked states.
+
 # 0.1.48
 
 - Automatically sync Telemost messages on the configured monitoring interval using saved per-chat cursors.

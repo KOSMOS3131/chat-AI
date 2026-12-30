@@ -11,6 +11,39 @@ import { tick, sync, syncMessages } from "../src/monitoring/sync";
 import { setSecret } from "../src/security";
 import { answer } from "../src/ai";
 describe("core", () => {
+  it("runs the scheduled monitoring pass and reclassifies saved messages", async () => {
+    const account = newAccount("monitoring-pass");
+    account.profile.login = "germanov";
+    account.enabled = true;
+    await db.accounts.add(account);
+    await db.chats.add({
+      key: account.id + ":chat",
+      accountId: account.id,
+      id: "chat",
+      name: "Рабочий чат",
+      type: "group",
+      unread: false,
+    });
+    await db.messages.add({
+      key: account.id + ":message",
+      accountId: account.id,
+      id: "message",
+      chatId: "chat",
+      chatName: "Рабочий чат",
+      author: "Коллега",
+      authorId: "colleague",
+      text: "@germanov, проверь пожалуйста эту задачу",
+      time: Date.now(),
+      category: ["messages"],
+      confidence: 0,
+      reason: "",
+      resolved: false,
+      own: false,
+    });
+    await sync(account);
+    expect((await db.messages.get(account.id + ":message"))?.category).toContain("mentions");
+    await removeAccount(account.id);
+  });
   it("answers overdue questions with only overdue tasks assigned to this user", async () => {
     const account = newAccount("assistant-overdue");
     account.profile.kaitenId = "7";
