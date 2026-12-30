@@ -880,6 +880,14 @@ function App() {
       updatedAt: Date.now(),
     };
     if (createInKaiten && (!task.boardId || !task.columnId)) throw Error("Выберите доску и колонку перед созданием задачи в Kaiten");
+    const kaitenCardId = existing?.createdCardId ?? existing?.kaitenCardId;
+    if (existing && existing.columnId !== task.columnId && kaitenCardId && existing.state === "created") {
+      if (!a.kaiten || a.demo) throw Error("Kaiten не подключён");
+      const token = await secret(a.id, "kaiten");
+      if (!token) throw Error("Требуется авторизация Kaiten");
+      const updatedCard = await kaiten.updateCard(a, token, kaitenCardId, { column_id: task.columnId });
+      setOnlineCards((current) => [...current.filter((card) => card.id !== updatedCard.id), updatedCard]);
+    }
     if (existing) await db.plannerTasks.put(task);
     else await db.plannerTasks.add(task);
     if (createInKaiten) await createPlannerTask(task);
@@ -1983,7 +1991,7 @@ function App() {
                 <section className="planner-layout">
                   <form className="panel form planner-form" onSubmit={(event) => void run(() => savePlannerTask(event))}>
                     <h2>{plannerEditingKey ? `Изменить: ${plannerTitle || "задача"}` : "Новая задача"}</h2>
-                    {plannerEditingKey && plannerTasks.find((task) => task.key === plannerEditingKey)?.state === "created" && <p className="muted">Изменения сохранятся в планировщике. Уже созданная карточка Kaiten останется без изменений.</p>}
+                    {plannerEditingKey && plannerTasks.find((task) => task.key === plannerEditingKey)?.state === "created" && <p className="muted">При смене колонки статус карточки Kaiten тоже обновится.</p>}
                     {!a.kaiten && <p className="muted">Задача сохранится в планировщике. Для создания в Kaiten подключите интеграцию и выберите доску с колонкой.</p>}
                     <label>Название<input required maxLength={1024} value={plannerTitle} onChange={(event) => setPlannerTitle(event.target.value)} placeholder="Например, подготовить еженедельный отчёт" /></label>
                     <label>Описание<textarea rows={4} maxLength={32768} value={plannerDescription} onChange={(event) => setPlannerDescription(event.target.value)} placeholder="Контекст и ожидаемый результат" /></label>
