@@ -491,6 +491,32 @@ function App() {
             <span className={account?.kaiten ? "green-dot" : ""} />
             {account?.kaiten ? "Kaiten подключён" : "Kaiten не подключён"}
           </div>
+          <button
+            className="sidebar-bottom-update"
+            disabled={busy || !account?.kaiten}
+            onClick={() => void refreshKaiten()}
+          >
+            <RefreshCw size={14} />
+            {busy ? "Обновляю…" : "Обновить Kaiten"}
+          </button>
+          {desktop && (
+            <button
+              className="sidebar-bottom-update"
+              disabled={desktopUpdate.working || desktopUpdate.ready}
+              onClick={() => void desktopUpdate.checkUpdates()}
+            >
+              <RefreshCw size={14} />
+              {desktopUpdate.working ? "Проверяем…" : "Проверить обновления"}
+            </button>
+          )}
+          {desktop && desktopUpdate.ready && (
+            <button
+              className="sidebar-bottom-update primary"
+              onClick={() => void desktopUpdate.install(true)}
+            >
+              Установить обновление
+            </button>
+          )}
         </div>
       </aside>
       <main>
