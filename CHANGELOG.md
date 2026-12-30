@@ -1,3 +1,10 @@
+# 0.1.61
+
+- Number new Kaiten card titles with the created card ID.
+- Select the first available Kaiten board and column for new planner tasks.
+- Show today's completed and remaining planner work and move due tasks to tomorrow.
+- Show the active task timer in the Windows tray and stop it from the tray menu.
+
 # 0.1.59
 
 - Pace Telemost and Kaiten API requests and honor server rate-limit cooldowns.

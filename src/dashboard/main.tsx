@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   Activity,
@@ -129,6 +131,47 @@ function App() {
           : Promise.resolve([] as PlannerTimeEntry[]),
       [id],
     ) || [];
+  const activeTimers =
+    useLiveQuery(
+      () =>
+        db.plannerTimeEntries
+          .filter((entry) => entry.source === "timer" && !entry.endedAt)
+          .toArray(),
+      [],
+    ) || [];
+  const runningTimer = activeTimers[0];
+  useEffect(() => {
+    if (!desktop) return;
+    let current = true;
+    void (async () => {
+      const task = runningTimer
+        ? await db.plannerTasks.get(runningTimer.taskKey)
+        : undefined;
+      if (current) {
+        await invoke("set_timer_status", {
+          taskTitle: runningTimer ? task?.title || "Задача" : null,
+        });
+      }
+    })();
+    return () => {
+      current = false;
+    };
+  }, [runningTimer?.key, runningTimer?.taskKey]);
+  useEffect(() => {
+    if (!desktop) return;
+    let unlisten: (() => void) | undefined;
+    void listen("tray-stop-timer", async () => {
+      const active = await db.plannerTimeEntries
+        .filter((entry) => entry.source === "timer" && !entry.endedAt)
+        .first();
+      if (active) {
+        await db.plannerTimeEntries.update(active.key, { endedAt: Date.now() });
+      }
+    }).then((stopListening) => {
+      unlisten = stopListening;
+    });
+    return () => unlisten?.();
+  }, []);
   const remembered = useLiveQuery(
     () =>
       id
@@ -156,9 +199,16 @@ function App() {
   const [due, setDue] = useState("");
   const [boardId, setBoardId] = useState(0);
   const [columnId, setColumnId] = useState(0);
+  const [boardDefaultsForAccount, setBoardDefaultsForAccount] = useState("");
   const [editingKey, setEditingKey] = useState("");
   const [selectedDay, setSelectedDay] = useState("");
   const desktopUpdate = useDesktopUpdates(busy);
+  useEffect(() => {
+    if (!id || !boards.length || boardDefaultsForAccount === id) return;
+    setBoardId(boards[0].id);
+    setColumnId(boards[0].columns[0]?.id || 0);
+    setBoardDefaultsForAccount(id);
+  }, [boards, id, boardDefaultsForAccount]);
   useEffect(() => setRememberToken(remembered), [id, remembered]);
 
   useEffect(() => {
@@ -338,6 +388,14 @@ function App() {
   async function toggleComplete(task: PlannerTask) {
     await db.plannerTasks.update(task.key, {
       completedAt: task.completedAt ? undefined : Date.now(),
+      updatedAt: Date.now(),
+    });
+  }
+  async function moveTaskToTomorrow(task: PlannerTask) {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    await db.plannerTasks.update(task.key, {
+      due: dayKey(tomorrow),
       updatedAt: Date.now(),
     });
   }
@@ -745,6 +803,60 @@ function App() {
                 </div>
               </form>
               <section className="panel">
+                {(() => {
+                  const today = dayKey(new Date());
+                  const completedToday = tasks.filter(
+                    (task) =>
+                      task.completedAt &&
+                      dayKey(new Date(task.completedAt)) === today,
+                  );
+                  const remaining = tasks.filter((task) => !task.completedAt);
+                  const plannedToday = remaining.filter(
+                    (task) => task.due === today,
+                  );
+                  return (
+                    <section className="planner-day-summary" aria-label="Сводка за сегодня">
+                      <div className="planner-day-summary-head">
+                        <div>
+                          <h2>Сегодня</h2>
+                          <p>Что сделано и что ещё запланировано</p>
+                        </div>
+                        {plannedToday.length > 0 && (
+                          <button
+                            onClick={() =>
+                              void Promise.all(
+                                plannedToday.map(moveTaskToTomorrow),
+                              )
+                            }
+                          >
+                            Перенести всё на завтра
+                          </button>
+                        )}
+                      </div>
+                      <div className="planner-day-summary-stats">
+                        <div><strong>{completedToday.length}</strong><span>Сделано сегодня</span></div>
+                        <div><strong>{remaining.length}</strong><span>Осталось всего</span></div>
+                        <div><strong>{plannedToday.length}</strong><span>Запланировано на сегодня</span></div>
+                      </div>
+                      {plannedToday.length > 0 ? (
+                        <ul className="planner-day-summary-list">
+                          {plannedToday.map((task) => (
+                            <li key={task.key}>
+                              <span>{task.title}</span>
+                              <button onClick={() => void moveTaskToTomorrow(task)}>
+                                На завтра
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="planner-day-summary-note">
+                          На сегодня незавершённых задач нет.
+                        </p>
+                      )}
+                    </section>
+                  );
+                })()}
                 <div className="panel-head">
                   <div>
                     <h2>Задачи</h2>

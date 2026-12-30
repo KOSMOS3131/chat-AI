@@ -102,18 +102,18 @@ describe("Kaiten API", () => {
       state: "draft" as const,
       updatedAt: Date.now(),
     };
-    const mock = vi
-      .fn()
-      .mockResolvedValue(
-        response({
+    const mock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const card = {
           id: 43,
-          title: task.title,
+          title:
+            init?.method === "PATCH" ? `#43 ${task.title}` : task.title,
           board_id: 9,
           column_id: 17,
           due_date: "2026-12-30T00:00:00.000Z",
           state: 1,
-        }),
-      );
+        };
+      return response(card);
+    });
     vi.stubGlobal("fetch", mock);
     const card = await kaiten.createPlannerCard(account, "token", task, {
       key: "a:9",
@@ -128,12 +128,18 @@ describe("Kaiten API", () => {
       boardId: 9,
       columnId: 17,
       spaceId: 5,
+      title: "#43 Prepare plan",
     });
-    expect(JSON.parse(mock.mock.calls[0][1].body as string)).toMatchObject({
+    expect(JSON.parse(mock.mock.calls[0][1]?.body as string)).toMatchObject({
       title: task.title,
       board_id: 9,
       column_id: 17,
       external_id: "ai-chat-manager:task-1",
+    });
+    expect(mock).toHaveBeenCalledTimes(2);
+    expect(mock.mock.calls[1][1]?.method).toBe("PATCH");
+    expect(JSON.parse(mock.mock.calls[1][1]?.body as string)).toEqual({
+      title: "#43 Prepare plan",
     });
   });
 });

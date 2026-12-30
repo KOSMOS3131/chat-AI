@@ -846,6 +846,61 @@ header {
 .planner-layout > .panel:last-child {
   grid-column: 1 / -1;
 }
+.planner-day-summary {
+  padding: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.planner-day-summary-head,
+.planner-day-summary-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.planner-day-summary-head h2 {
+  margin: 0;
+}
+.planner-day-summary-head p,
+.planner-day-summary-note {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.planner-day-summary-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+.planner-day-summary-stats > div {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.planner-day-summary-stats strong {
+  font-size: 20px;
+}
+.planner-day-summary-stats span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.planner-day-summary-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.planner-day-summary-list li {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.planner-day-summary-note {
+  margin-top: 12px;
+}
 .planner-form {
   position: static;
 }
@@ -1147,6 +1202,9 @@ header {
     grid-template-columns: 1fr;
     padding: 12px;
     gap: 9px;
+  }
+  .planner-day-summary-stats {
+    grid-template-columns: 1fr;
   }
   .planner-report-settings {
     flex-wrap: wrap;

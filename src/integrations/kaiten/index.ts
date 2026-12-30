@@ -236,7 +236,14 @@ export async function createPlannerCard(
       ...(task.due ? { due_date: new Date(task.due).toISOString() } : {}),
     }),
   });
-  return normalize(a, raw, board?.spaceId);
+  const title = `#${raw.id} ${task.title.trim()}`;
+  const numbered = await request<RawCard>(
+    base(a) + "/cards/" + raw.id,
+    t,
+    "Bearer",
+    { method: "PATCH", body: JSON.stringify({ title }) },
+  );
+  return normalize(a, numbered, board?.spaceId);
 }
 export async function updateCard(
   a: Account,
