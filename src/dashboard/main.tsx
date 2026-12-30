@@ -155,6 +155,7 @@ function App() {
   const [meetingChat, setMeetingChat] = useState("all");
   const [meetingDay, setMeetingDay] = useState("latest");
   const [meetingCategory, setMeetingCategory] = useState("all");
+  const [meetingStatus, setMeetingStatus] = useState<"open" | "resolved">("open");
   const [focusedMessageKey, setFocusedMessageKey] = useState("");
   const [replyToKey, setReplyToKey] = useState("");
   const [replyDraft, setReplyDraft] = useState("");
@@ -793,6 +794,7 @@ function App() {
   const meetingCategories = ["assignments", "questions", "commitments"];
   const meetingItems = messages.filter((message) =>
     message.category.some((category) => meetingCategories.includes(category)) &&
+    (meetingStatus === "resolved" ? message.resolved : !message.resolved) &&
     (meetingCategory === "all" || message.category.includes(meetingCategory as Message["category"][number])),
   );
   const meetingDays = [...new Set(meetingItems
@@ -808,6 +810,7 @@ function App() {
             ? (!!chatFilter || (extension && !!search)) || (!!a && !m.own && hasDirectMention(m.text, a.profile))
             : page === "meetings"
               ? meetingCategories.some((category) => m.category.includes(category as Message["category"][number])) &&
+                (meetingStatus === "resolved" ? m.resolved : !m.resolved) &&
                 (meetingCategory === "all" || m.category.includes(meetingCategory as Message["category"][number])) &&
                 (meetingChat === "all" || m.chatId === meetingChat) &&
                 (!selectedMeetingDay || localDayKey(new Date(m.time)) === selectedMeetingDay)
@@ -1103,7 +1106,7 @@ function App() {
                   const chatPath = m.chatId.split("/").map(encodeURIComponent).join("/");
                   const telemostUrl = `https://telemost.yandex.ru/chats/${chatPath}?message_id=${encodeURIComponent(m.id)}`;
                   return <>
-                    {m.category.includes("assignments") && <a className="message-jump" href={telemostUrl} target="_blank" rel="noreferrer">Открыть сообщение в Телемосте</a>}
+                    {m.category.includes("assignments") && <button type="button" className="message-jump" onClick={() => void openExternal(telemostUrl)}>Открыть сообщение в Телемосте</button>}
                     {linkedCard && <span className="meeting-linked-card">Связано с Kaiten: {taskLink(linkedCard)}</span>}
                   </>;
                 })()}
@@ -1810,6 +1813,10 @@ function App() {
                     <span className="tasks-count">{filtered.length}</span>
                   </div>
                   <div className="meeting-summary-filters">
+                    <div className="meeting-category-filter" role="group" aria-label="Состояние">
+                      <button type="button" className={meetingStatus === "open" ? "selected" : ""} aria-pressed={meetingStatus === "open"} onClick={() => { setMeetingStatus("open"); setMeetingDay("latest"); }}>В работе</button>
+                      <button type="button" className={meetingStatus === "resolved" ? "selected" : ""} aria-pressed={meetingStatus === "resolved"} onClick={() => { setMeetingStatus("resolved"); setMeetingDay("latest"); }}>Решено</button>
+                    </div>
                     <div className="meeting-category-filter" role="group" aria-label="Тип договорённости">
                       <button type="button" className={meetingCategory === "all" ? "selected" : ""} aria-pressed={meetingCategory === "all"} onClick={() => { setMeetingCategory("all"); setMeetingDay("latest"); }}>Все</button>
                       {meetingCategories.map((category) => <button type="button" key={category} className={meetingCategory === category ? "selected" : ""} aria-pressed={meetingCategory === category} onClick={() => { setMeetingCategory(category); setMeetingDay("latest"); }}>{category === "questions" ? "Вопросы" : category === "assignments" ? "Поручения" : "Обещания"}</button>)}

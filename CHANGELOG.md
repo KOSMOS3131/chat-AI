@@ -1,3 +1,7 @@
+# 0.1.51
+
+- Open assigned Telemost messages through the system URL handler from the desktop app.
+
 # 0.1.50
 
 - Speed up Kaiten sync by loading independent spaces and personal card queries in parallel.
