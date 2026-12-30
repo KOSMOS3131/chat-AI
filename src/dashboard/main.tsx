@@ -1114,11 +1114,8 @@ function App() {
                   <button
                     className="message-jump"
                     onClick={() => {
-                      setFocusedMessageKey(m.key);
-                      setPage("messages");
-                      setChatFilter(m.chatId);
-                      setSearch("");
-                      setUnreadOnly(false);
+                      const chatPath = m.chatId.split("/").map(encodeURIComponent).join("/");
+                      void openExternal(`https://telemost.yandex.ru/chats/${chatPath}?message_id=${encodeURIComponent(m.id)}`);
                     }}
                   >
                     Перейти к сообщению
@@ -2919,6 +2916,15 @@ function App() {
                       <Bell size={18} />
                       <div>
                         <strong>{n.title}</strong>
+                        {(() => {
+                          const message = messages.find((item) => item.key === n.source);
+                          return message ? (
+                            <>
+                              <small>{message.chatName}{message.author ? ` · ${message.author}` : ""}</small>
+                              <p className="notice-preview">{message.text}</p>
+                            </>
+                          ) : null;
+                        })()}
                         <small>{fmt(n.time)}</small>
                         {(() => {
                           const cardId = n.cardId ?? Number(n.source.match(/^(?:overdue|change):(\d+)/)?.[1]);
@@ -2948,6 +2954,19 @@ function App() {
                           {c.error && c.failures ? ` · ошибок подряд: ${c.failures}` : ""}
                           {c.error && c.next > Date.now() ? ` · повтор: ${fmt(c.next)}` : ""}
                         </p>
+                        {c.error && (
+                          <p className="muted">
+                            {c.error.includes("HTTP 429")
+                              ? "Сервис ограничил частоту запросов: приложение получило больше запросов, чем разрешено за текущий период. Это временный лимит API, а не ошибка пароля. Синхронизация этого сервиса отложена до времени повтора; новые ошибки подряд увеличивают паузу. После снятия ограничения запросы возобновятся автоматически."
+                              : c.error.includes("HTTP 401")
+                                ? "Сервис отклонил авторизацию (401). Проверьте подключение аккаунта и повторно авторизуйте его. До успешной авторизации данные этого сервиса не обновляются."
+                                : c.error.includes("HTTP 403")
+                                  ? "Сервис запретил запрос (403): у подключённого аккаунта нет доступа к ресурсу либо авторизация требует обновления. Проверьте права и подключение аккаунта."
+                                  : c.error.startsWith("HTTP ")
+                                    ? "Сервис вернул ошибку HTTP. Код выше показывает ответ API; синхронизация временно повторяется по расписанию. Если ошибка сохраняется, проверьте доступность сервиса и попробуйте переподключить аккаунт."
+                                    : "Запрос не завершился: возможна сетевая проблема или недоступность сервиса. Синхронизация автоматически повторится по расписанию."}
+                          </p>
+                        )}
                       </div>
                     ))}
                   {status && <p role="status">{status}</p>}

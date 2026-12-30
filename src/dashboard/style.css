@@ -791,6 +791,17 @@ header {
   font-size: 11px;
   margin-top: 6px;
 }
+.notice-preview {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 7px 0 0;
+  color: var(--text);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
 .task-link {
   display: inline-flex;
   align-items: center;
