@@ -100,13 +100,17 @@ fn main() {
                 None::<&str>,
             )?;
             let menu = Menu::with_items(app, &[&open, &stop_timer, &quit])?;
-            let base_icon = app.default_window_icon().unwrap().clone();
+            let window_icon = app.default_window_icon().unwrap();
+            let base_icon = tauri::image::Image::new_owned(
+                window_icon.rgba().to_vec(),
+                window_icon.width(),
+                window_icon.height(),
+            );
             app.manage(TimerTrayState {
                 stop_item: stop_timer,
                 base_icon: base_icon.clone(),
             });
-            TrayIconBuilder::new()
-                .id("main-tray")
+            TrayIconBuilder::with_id("main-tray")
                 .icon(base_icon)
                 .tooltip("AI Chat Manager")
                 .menu(&menu)
