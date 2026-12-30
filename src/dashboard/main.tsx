@@ -1111,7 +1111,8 @@ function App() {
                 {page === "meetings" && (() => {
                   const linked = messageLinks.find((link) => link.key === m.key && link.state === "created");
                   const linkedCard = linked && cards.find((card) => card.id === linked.cardId);
-                  const chatPath = m.chatId.split("/").map(encodeURIComponent).join("/");
+                  // Telemost chat IDs contain slashes and must stay a single URL segment.
+                  const chatPath = encodeURIComponent(m.chatId);
                   const telemostUrl = `https://telemost.yandex.ru/chats/${chatPath}?message_id=${encodeURIComponent(m.id)}`;
                   return <>
                     {m.category.includes("assignments") && <button type="button" className="message-jump" onClick={() => void openExternal(telemostUrl)}>Открыть сообщение в Телемосте</button>}
@@ -1122,7 +1123,7 @@ function App() {
                   <button
                     className="message-jump"
                     onClick={() => {
-                      const chatPath = m.chatId.split("/").map(encodeURIComponent).join("/");
+                      const chatPath = encodeURIComponent(m.chatId);
                       void openExternal(`https://telemost.yandex.ru/chats/${chatPath}?message_id=${encodeURIComponent(m.id)}`);
                     }}
                   >
@@ -1255,7 +1256,7 @@ function App() {
                         if (replyDraft.trim()) {
                           await navigator.clipboard.writeText(replyDraft.trim());
                         }
-                        const chatPath = m.chatId.split("/").map(encodeURIComponent).join("/");
+                        const chatPath = encodeURIComponent(m.chatId);
                         await openExternal(`https://telemost.yandex.ru/chats/${chatPath}`);
                         setStatus(replyDraft.trim()
                           ? "Ответ скопирован. В чате Телемоста нажмите Ctrl+V и отправьте сообщение."

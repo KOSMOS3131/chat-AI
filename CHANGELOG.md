@@ -1,3 +1,8 @@
+# 0.1.59
+
+- Pace Telemost and Kaiten API requests and honor server rate-limit cooldowns.
+- Encode Telemost chat IDs as a single URL path segment when opening messages.
+
 # 0.1.58
 
 - Refined the daily summary with clearer cards, counts, source labels, and empty states.
