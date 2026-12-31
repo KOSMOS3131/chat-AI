@@ -732,8 +732,10 @@ function App() {
   );
   const isMyRequest = (card: Card) =>
     !!account?.profile.kaitenId &&
-    card.requesterId != null &&
-    String(card.requesterId) === account.profile.kaitenId;
+    [card.requesterId, card.ownerId].some(
+      (userId) =>
+        userId != null && String(userId) === account.profile.kaitenId,
+    );
   const applicantCards = visibleCards.filter(isMyRequest);
   const kaitenListCards = visibleCards.filter((card) =>
     kaitenCardView === "requester" ? isMyRequest(card) : !isMyRequest(card),
