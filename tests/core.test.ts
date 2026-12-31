@@ -10,6 +10,20 @@ afterEach(async () => {
 });
 
 describe("Kaiten planner", () => {
+  it("keeps AI usage available in the current database schema", async () => {
+    const usage = {
+      key: "ai-usage:today",
+      accountId: "ai-usage",
+      count: 1,
+      estimatedCost: 0,
+    };
+    await db.transaction("rw", db.usage, async () => {
+      await db.usage.put(usage);
+    });
+    expect(await db.usage.get(usage.key)).toEqual(usage);
+    await db.usage.delete(usage.key);
+  });
+
   it("notifies about due tasks and overlapping plans only once", async () => {
     const account = newAccount("planner-bots");
     account.profile.timezone = "Europe/Moscow";

@@ -187,6 +187,7 @@ class Database extends Dexie {
           await tx.table("plannerTasks").bulkDelete(messageTasks);
         }
       });
+    this.version(10).stores({ usage: "key,accountId" });
   }
 }
 export const db = new Database();

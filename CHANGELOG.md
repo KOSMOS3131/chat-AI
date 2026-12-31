@@ -1,3 +1,7 @@
+# 0.1.71
+
+- Restore AI usage tracking after the database migration so AI improvements can run.
+
 # 0.1.70
 
 - Put AI-improved task report text back into the report fields and keep the preview in sync.
