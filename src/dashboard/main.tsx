@@ -2,6 +2,11 @@ import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import {
+  disable as disableAutostart,
+  enable as enableAutostart,
+  isEnabled as isAutostartEnabled,
+} from "@tauri-apps/plugin-autostart";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   Activity,
@@ -208,6 +213,8 @@ function App() {
     ) || [];
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [launchAtStartup, setLaunchAtStartup] = useState(false);
+  const [autostartReady, setAutostartReady] = useState(!desktop);
   const [now, setNow] = useState(Date.now());
   const [apiUrl, setApiUrl] = useState("");
   const [token, setToken] = useState("");
@@ -219,6 +226,8 @@ function App() {
   const [estimatedMinutes, setEstimatedMinutes] = useState("");
   const [boardId, setBoardId] = useState(0);
   const [columnId, setColumnId] = useState(0);
+  const [boardSearch, setBoardSearch] = useState("");
+  const [defaultBoardId, setDefaultBoardId] = useState(0);
   const [boardDefaultsForAccount, setBoardDefaultsForAccount] = useState("");
   const [editingKey, setEditingKey] = useState("");
   const [reportTask, setReportTask] = useState<PlannerTask | null>(null);
@@ -230,6 +239,19 @@ function App() {
   const [aiModelDraft, setAiModelDraft] = useState("local-llm-low");
   const [aiTokenDraft, setAiTokenDraft] = useState("");
   const [selectedDay, setSelectedDay] = useState("");
+  useEffect(() => {
+    if (!desktop) return;
+    void isAutostartEnabled()
+      .then(setLaunchAtStartup)
+      .catch((error) =>
+        setStatus(
+          error instanceof Error
+            ? error.message
+            : "Не удалось прочитать настройку автозапуска",
+        ),
+      )
+      .finally(() => setAutostartReady(true));
+  }, []);
   const [plannerView, setPlannerView] = useState<"active" | "completed">("active");
   const desktopUpdate = useDesktopUpdates(busy);
   useEffect(() => {
@@ -245,6 +267,7 @@ function App() {
     const defaultBoard =
       boards.find((board) => board.id === savedBoardId) || boards[0];
     setBoardId(defaultBoard.id);
+    setDefaultBoardId(defaultBoard.id);
     setColumnId(defaultBoard.columns[0]?.id || 0);
     setBoardDefaultsForAccount(id);
   }, [boards, id, boardDefaultsForAccount]);
@@ -1071,6 +1094,13 @@ function App() {
                   </label>
                   <label>
                     Доска Kaiten
+                    <input
+                      type="search"
+                      value={boardSearch}
+                      onChange={(event) => setBoardSearch(event.target.value)}
+                      placeholder="Поиск доски"
+                      aria-label="Поиск доски Kaiten"
+                    />
                     <select
                       value={boardId || ""}
                       onChange={(event) => {
@@ -1083,12 +1113,25 @@ function App() {
                       }}
                     >
                       <option value="">Локальная задача</option>
-                      {boards.map((board) => (
+                      {boards.filter((board) => board.name.toLocaleLowerCase().includes(boardSearch.trim().toLocaleLowerCase())).map((board) => (
                         <option key={board.id} value={board.id}>
                           {board.name}
                         </option>
                       ))}
                     </select>
+                    {boardId > 0 && (
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={boardId === defaultBoardId}
+                        onClick={() => {
+                          localStorage.setItem(`plannerDefaultKaitenBoard:${id}`, String(boardId));
+                          setDefaultBoardId(boardId);
+                        }}
+                      >
+                        {boardId === defaultBoardId ? "Доска по умолчанию" : "Сделать доской по умолчанию"}
+                      </button>
+                    )}
                   </label>
                   <label>
                     Колонка
@@ -1415,6 +1458,42 @@ function App() {
           )}
           {page === "settings" && (
             <div className="settings-grid">
+              {desktop && (
+                <section className="panel form">
+                  <h2>Запуск приложения</h2>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={launchAtStartup}
+                      disabled={!autostartReady}
+                      onChange={(event) => {
+                        const enabled = event.target.checked;
+                        setAutostartReady(false);
+                        void (async () => {
+                          try {
+                            if (enabled) await enableAutostart();
+                            else await disableAutostart();
+                            setLaunchAtStartup(enabled);
+                            setStatus("");
+                          } catch (error) {
+                            setStatus(
+                              error instanceof Error
+                                ? error.message
+                                : "Не удалось изменить настройку автозапуска",
+                            );
+                          } finally {
+                            setAutostartReady(true);
+                          }
+                        })();
+                      }}
+                    />
+                    Запускать приложение при старте системы
+                  </label>
+                  <p className="muted">
+                    Приложение запустится в фоне и останется доступно в области уведомлений.
+                  </p>
+                </section>
+              )}
               <section className="panel form">
                 <h2>Подключение Kaiten</h2>
                 {account?.kaiten && (
