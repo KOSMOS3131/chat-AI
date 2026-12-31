@@ -226,7 +226,6 @@ function App() {
   const [reportWork, setReportWork] = useState("");
   const [reportIssues, setReportIssues] = useState("");
   const [reportResult, setReportResult] = useState("");
-  const [polishedReport, setPolishedReport] = useState("");
   const [aiEndpointDraft, setAiEndpointDraft] = useState("https://llm-ai.inventive.ru/v1/chat/completions");
   const [aiModelDraft, setAiModelDraft] = useState("local-llm-low");
   const [aiTokenDraft, setAiTokenDraft] = useState("");
@@ -381,7 +380,7 @@ function App() {
     setColumnId(0);
     setEditingKey("");
   }
-  const reportText = polishedReport || [
+  const reportText = [
     "Отчёт о выполненной работе",
     `Задача: ${reportTask?.title || ""}`,
     `Запрос / причина обращения: ${reportRequest.trim()}`,
@@ -403,12 +402,20 @@ function App() {
       ].join("\n\n");
       const result = await askAI(
         account,
-        `Отредактируй следующий отчёт о работе. Сохрани все факты и структуру, исправь язык и сделай формулировки ясными, деловыми и конструктивными. Не добавляй сведений, которых нет в исходнике. Верни только готовый текст отчёта, без пояснений.\n\n${source}`,
+        `Отредактируй следующий отчёт о работе. Сохрани все факты и структуру, исправь язык и сделай формулировки ясными, деловыми и конструктивными. Не добавляй сведений, которых нет в исходнике. Верни только JSON-объект с четырьмя строковыми полями request, work, issues и result. Значения должны содержать только улучшенный текст соответствующих полей, без названий разделов.\n\n${source}`,
         [],
         [],
       );
       if (!result.trim()) throw new Error("ИИ вернул пустой текст.");
-      setPolishedReport(result.trim());
+      const jsonText = result.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+      const improved = JSON.parse(jsonText) as Partial<Record<"request" | "work" | "issues" | "result", unknown>>;
+      if ([improved.request, improved.work, improved.issues, improved.result].some((value) => typeof value !== "string" || !value.trim())) {
+        throw new Error("ИИ вернул отчёт в неожиданном формате. Попробуйте ещё раз.");
+      }
+      setReportRequest((improved.request as string).trim());
+      setReportWork((improved.work as string).trim());
+      setReportIssues((improved.issues as string).trim());
+      setReportResult((improved.result as string).trim());
       setStatus("Черновик отчёта улучшен ИИ. Проверьте текст перед отправкой.");
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Не удалось улучшить отчёт с помощью ИИ.");
@@ -432,7 +439,6 @@ function App() {
       setReportWork("");
       setReportIssues("");
       setReportResult("");
-      setPolishedReport("");
       setStatus(`Отчёт отправлен в Kaiten, задача #${cardId}.`);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Не удалось отправить отчёт в Kaiten.");
@@ -1320,7 +1326,6 @@ function App() {
                               setReportWork("");
                               setReportIssues("");
                               setReportResult("");
-                              setPolishedReport("");
                             }}
                           >
                             <FileText size={14} /> Отчёт
@@ -1392,9 +1397,7 @@ function App() {
                   </label>
                   <div className="planner-report-preview">
                     <strong>Предпросмотр комментария</strong>
-                    {polishedReport ? (
-                      <textarea aria-label="Черновик отчёта после редактирования ИИ" rows={12} value={polishedReport} onChange={(event) => setPolishedReport(event.target.value)} />
-                    ) : <pre>{reportText}</pre>}
+                    <pre>{reportText}</pre>
                   </div>
                   <div className="planner-form-actions">
                     <button type="button" disabled={busy || !reportRequest.trim() || !reportWork.trim() || !reportIssues.trim() || !reportResult.trim() || account?.ai.provider === "local"} onClick={() => void polishTaskReport()} title={account?.ai.provider === "local" ? "Для редактирования выберите настроенный AI-провайдер" : undefined}>

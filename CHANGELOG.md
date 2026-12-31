@@ -1,3 +1,7 @@
+# 0.1.70
+
+- Put AI-improved task report text back into the report fields and keep the preview in sync.
+
 # 0.1.68
 
 - Include active Kaiten cards where the current user is the owner, in addition to responsible and participant cards.
