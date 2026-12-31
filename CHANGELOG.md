@@ -1,3 +1,7 @@
+# 0.1.75
+
+- Add a planner action to move a task into the Kaiten requester tab using a local exclusion flag.
+
 # 0.1.73
 
 - Add a separate Kaiten view for cards where the current user is the requester.

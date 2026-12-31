@@ -120,6 +120,7 @@ export interface PlannerTask {
   createdCardId?: number;
   kaitenCardId?: number;
   completedAt?: number;
+  excludedFromPlanner?: boolean;
   workReturnColumnId?: number;
   lastKaitenState?: 1 | 2 | 3;
   state: "draft" | "creating" | "created" | "error";

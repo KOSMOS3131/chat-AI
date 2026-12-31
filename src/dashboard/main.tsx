@@ -680,6 +680,12 @@ function App() {
     });
     if (task.completedAt) setPlannerView("active");
   }
+  async function excludeFromPlanner(task: PlannerTask) {
+    await db.plannerTasks.update(task.key, {
+      excludedFromPlanner: true,
+      updatedAt: Date.now(),
+    });
+  }
   async function moveTaskToTomorrow(task: PlannerTask) {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
@@ -724,7 +730,9 @@ function App() {
       String(card.requesterId) === account.profile.kaitenId
     );
   };
-  const plannerTasks = tasks.filter((task) => !taskIsRequestedByMe(task));
+  const plannerTasks = tasks.filter(
+    (task) => !task.excludedFromPlanner && !taskIsRequestedByMe(task),
+  );
   const activeTasks = plannerTasks.filter((task) => !task.completedAt);
   const visibleCards = cards.filter(
     (card) =>
@@ -736,9 +744,20 @@ function App() {
       (userId) =>
         userId != null && String(userId) === account.profile.kaitenId,
     );
-  const applicantCards = visibleCards.filter(isMyRequest);
+  const excludedCardIds = new Set(
+    tasks
+      .filter((task) => task.excludedFromPlanner)
+      .map((task) => task.createdCardId || task.kaitenCardId)
+      .filter((cardId): cardId is number => cardId != null),
+  );
+  const applicantCards = visibleCards.filter(
+    (card) => isMyRequest(card) || excludedCardIds.has(card.id),
+  );
+  const applicantCardIds = new Set(applicantCards.map((card) => card.id));
   const kaitenListCards = visibleCards.filter((card) =>
-    kaitenCardView === "requester" ? isMyRequest(card) : !isMyRequest(card),
+    kaitenCardView === "requester"
+      ? applicantCardIds.has(card.id)
+      : !applicantCardIds.has(card.id),
   );
   const overdueCards = visibleCards.filter(
     (card) => !card.done && !!card.due && Date.parse(card.due) < Date.now(),
@@ -1428,6 +1447,16 @@ function App() {
                         <button disabled={busy} onClick={() => editTask(task)}>
                           Изменить
                         </button>
+                        {!task.completedAt && kaitenCardId && card && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            title="Переместить задачу во вкладку «Я заявитель»"
+                            onClick={() => void excludeFromPlanner(task)}
+                          >
+                            В «Я заявитель»
+                          </button>
+                        )}
                         <button
                           disabled={busy}
                           aria-label="Удалить задачу"
