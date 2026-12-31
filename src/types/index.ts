@@ -94,6 +94,7 @@ export interface Card {
   columnId: number;
   due: string;
   done: boolean;
+  state: 1 | 2 | 3;
   blocked: boolean;
   priority: number;
   ownerId?: number;
@@ -118,11 +119,14 @@ export interface PlannerTask {
   createdCardId?: number;
   kaitenCardId?: number;
   completedAt?: number;
+  workReturnColumnId?: number;
+  lastKaitenState?: 1 | 2 | 3;
   state: "draft" | "creating" | "created" | "error";
   error?: string;
   updatedAt: number;
 }
-export type PlannerBotId = "day-start" | "task-switch" | "overrun" | "day-summary";
+export type PlannerBotId =
+  "day-start" | "task-switch" | "overrun" | "day-summary" | "work-sync";
 export interface PlannerBotSettings {
   key: string;
   accountId: string;
@@ -146,8 +150,11 @@ export interface PlannerTimeEntry {
   startedAt: number;
   endedAt?: number;
   durationMs?: number;
-  source: "timer" | "manual";
+  source: "timer" | "manual" | "kaiten";
   note?: string;
+  kaitenCardId?: number;
+  kaitenLogId?: number;
+  syncError?: string;
 }
 export interface KaitenCompletion {
   key: string;

@@ -3,6 +3,7 @@ import { secret } from "../security";
 import * as kaiten from "../integrations/kaiten";
 import { ApiError } from "../integrations/http";
 import { notify } from "../notifications";
+import { syncWorkStatus } from "../planner/kaiten-sync";
 import type { Account } from "../types";
 
 const active = new Map<string, Promise<void>>();
@@ -100,6 +101,15 @@ async function syncKaitenBody(a: Account, token: string) {
     kaiten.myCompletedCards(a, token, taskAccount.profile.kaitenId),
   ]);
   const previous = await db.cards.where("accountId").equals(a.id).toArray();
+  await db.transaction("rw", db.cards, async () => {
+    await db.cards.where("accountId").equals(a.id).delete();
+    await db.cards.bulkPut(cards);
+  });
+  await syncWorkStatus(a, token, [...cards, ...completed], previous);
+  const synchronizedCards = await db.cards
+    .where("accountId")
+    .equals(a.id)
+    .toArray();
   const old = new Map(previous.map((card) => [card.id, card]));
   const completedAt = Date.now();
   for (const card of completed) {
@@ -118,11 +128,7 @@ async function syncKaitenBody(a: Account, token: string) {
         });
     }
   }
-  await db.transaction("rw", db.cards, async () => {
-    await db.cards.where("accountId").equals(a.id).delete();
-    await db.cards.bulkPut(cards);
-  });
-  for (const card of cards) {
+  for (const card of synchronizedCards) {
     if (!kaiten.isMyTask(taskAccount, card)) continue;
     if (!card.done && card.due && Date.parse(card.due) < Date.now())
       await notify(

@@ -4,6 +4,13 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../database";
 import { confirmAction } from "../platform";
 import type { PlannerTimeEntry } from "../types";
+import {
+  deleteTimeEntry,
+  saveTimeEntry,
+  startPlannerTimer,
+  stopPlannerTimer,
+  syncTimeEntry,
+} from "../planner/kaiten-sync";
 
 const duration = (entry: PlannerTimeEntry, now: number) =>
   entry.source === "manual"
@@ -41,6 +48,7 @@ export function PlannerTimeTracker({
   const [manualMinutes, setManualMinutes] = useState("");
   const [editingKey, setEditingKey] = useState("");
   const [editMinutes, setEditMinutes] = useState("");
+  const [error, setError] = useState("");
   const running = entries.find(
     (entry) => entry.source === "timer" && !entry.endedAt,
   );
@@ -54,39 +62,34 @@ export function PlannerTimeTracker({
 
   async function toggleTimer() {
     const stamp = Date.now();
-    if (running) {
-      await db.plannerTimeEntries.update(running.key, { endedAt: stamp });
-      setNow(stamp);
-      return;
-    }
-    const active = await db.plannerTimeEntries
-      .where("accountId")
-      .equals(accountId)
-      .filter((entry) => entry.source === "timer" && !entry.endedAt)
-      .toArray();
-    if (active.some((entry) => entry.taskKey !== taskKey)) {
-      const accepted = await confirmAction(
-        "Сейчас запущен таймер другой задачи. Остановить его и запустить таймер для этой?",
-      );
-      if (!accepted) return;
-    }
-    await db.transaction("rw", db.plannerTimeEntries, async () => {
-      const current = await db.plannerTimeEntries
+    setError("");
+    try {
+      if (running) {
+        await stopPlannerTimer(accountId, taskKey, {
+          now: stamp,
+          moveCardBack: true,
+        });
+        setNow(stamp);
+        return;
+      }
+      const active = await db.plannerTimeEntries
         .where("accountId")
         .equals(accountId)
         .filter((entry) => entry.source === "timer" && !entry.endedAt)
         .toArray();
-      for (const entry of current)
-        await db.plannerTimeEntries.update(entry.key, { endedAt: stamp });
-      await db.plannerTimeEntries.add({
-        key: crypto.randomUUID(),
-        accountId,
-        taskKey,
-        startedAt: stamp,
-        source: "timer",
-      });
-    });
-    setNow(stamp);
+      if (active.some((entry) => entry.taskKey !== taskKey)) {
+        const accepted = await confirmAction(
+          "Сейчас запущен таймер другой задачи. Остановить его и запустить таймер для этой?",
+        );
+        if (!accepted) return;
+      }
+      await startPlannerTimer(accountId, taskKey, stamp);
+      setNow(stamp);
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Не удалось изменить таймер",
+      );
+    }
   }
 
   async function addManual(event: React.FormEvent) {
@@ -94,30 +97,48 @@ export function PlannerTimeTracker({
     const minutes = Number(manualMinutes);
     if (!Number.isFinite(minutes) || minutes <= 0) return;
     const stamp = Date.now();
-    await db.plannerTimeEntries.add({
-      key: crypto.randomUUID(),
-      accountId,
-      taskKey,
-      startedAt: stamp,
-      durationMs: Math.round(minutes * 60000),
-      source: "manual",
-    });
-    setManualMinutes("");
+    const entryKey = crypto.randomUUID();
+    try {
+      await db.plannerTimeEntries.add({
+        key: entryKey,
+        accountId,
+        taskKey,
+        startedAt: stamp,
+        durationMs: Math.round(minutes * 60000),
+        source: "manual",
+      });
+      await syncTimeEntry(accountId, taskKey, entryKey);
+      setManualMinutes("");
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Не удалось добавить время",
+      );
+    }
   }
 
   async function saveCorrection(entry: PlannerTimeEntry) {
     const minutes = Number(editMinutes);
     if (!Number.isFinite(minutes) || minutes < 0) return;
-    if (entry.source === "manual") {
-      await db.plannerTimeEntries.update(entry.key, {
-        durationMs: Math.round(minutes * 60000),
-      });
-    } else if (entry.endedAt) {
-      await db.plannerTimeEntries.update(entry.key, {
-        endedAt: entry.startedAt + Math.round(minutes * 60000),
-      });
+    setError("");
+    const updated =
+      entry.source === "manual" || entry.source === "kaiten"
+        ? { ...entry, durationMs: Math.round(minutes * 60_000) }
+        : { ...entry, endedAt: entry.startedAt + Math.round(minutes * 60_000) };
+    try {
+      if (minutes === 0 && entry.kaitenLogId)
+        await deleteTimeEntry(accountId, entry);
+      else {
+        await db.plannerTimeEntries.update(entry.key, updated);
+        if (minutes > 0) await saveTimeEntry(accountId, updated);
+      }
+      setEditingKey("");
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Не удалось изменить запись времени",
+      );
     }
-    setEditingKey("");
   }
 
   return (
@@ -135,6 +156,7 @@ export function PlannerTimeTracker({
         >
           {running ? "Остановить таймер" : "Запустить таймер"}
         </button>
+        {error && <small role="status">{error}</small>}
         <form
           className="planner-time-manual"
           onSubmit={(event) => void addManual(event)}
@@ -165,14 +187,23 @@ export function PlannerTimeTracker({
               .map((entry) => (
                 <li key={entry.key}>
                   <span>
-                    {new Date(entry.startedAt).toLocaleString("ru-RU", {
-                      day: "numeric",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}{" "}
+                    {new Date(entry.startedAt).toLocaleString(
+                      "ru-RU",
+                      entry.source === "kaiten"
+                        ? { day: "numeric", month: "short" }
+                        : {
+                            day: "numeric",
+                            month: "short",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          },
+                    )}{" "}
                     · {formatDuration(duration(entry, now))}
-                    {entry === running ? " · сейчас" : ""}
+                    {entry === running
+                      ? " · сейчас"
+                      : entry.source === "kaiten"
+                        ? " · Kaiten"
+                        : ""}
                   </span>
                   {editingKey === entry.key ? (
                     <>
@@ -212,12 +243,22 @@ export function PlannerTimeTracker({
                         disabled={entry === running}
                         aria-label="Удалить запись времени"
                         onClick={() =>
-                          void db.plannerTimeEntries.delete(entry.key)
+                          void deleteTimeEntry(accountId, entry).catch(
+                            (caught) =>
+                              setError(
+                                caught instanceof Error
+                                  ? caught.message
+                                  : "Не удалось удалить запись времени в Kaiten",
+                              ),
+                          )
                         }
                       >
                         Удалить
                       </button>
                     </>
+                  )}
+                  {entry.syncError && (
+                    <small role="status">Kaiten: {entry.syncError}</small>
                   )}
                 </li>
               ))}

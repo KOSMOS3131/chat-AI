@@ -28,6 +28,7 @@ const normalize = (a: Account, c: RawCard, spaceId?: number): Card => ({
   columnId: c.column_id,
   due: c.due_date || "",
   done: c.state === 3,
+  state: c.state === 3 ? 3 : c.state === 2 ? 2 : 1,
   blocked: !!c.blocked,
   priority: c.asap ? 1 : 0,
   ownerId: c.owner_id,
@@ -157,6 +158,9 @@ export async function cards(
     if (page.length < 100) return result;
   }
 }
+export async function card(a: Account, t: string, id: number) {
+  return normalize(a, await request<RawCard>(base(a) + "/cards/" + id, t));
+}
 export async function myActiveCards(a: Account, t: string, userId: string) {
   return myCardsInStates(a, t, userId, "1,2");
 }
@@ -272,6 +276,70 @@ export async function updateCard(
     );
   }
   return c;
+}
+
+export interface KaitenTimeLog {
+  id: number;
+  card_id: number;
+  user_id: number;
+  time_spent: number;
+  for_date: string;
+  comment: string | null;
+}
+
+export async function timeLogs(a: Account, t: string, cardId: number) {
+  return request<KaitenTimeLog[]>(
+    base(a) + `/cards/${cardId}/time-logs?personal=true`,
+    t,
+  );
+}
+
+export async function addTimeLog(
+  a: Account,
+  t: string,
+  cardId: number,
+  input: { time_spent: number; for_date: string; comment?: string },
+) {
+  return request<KaitenTimeLog>(
+    base(a) + `/cards/${cardId}/time-logs`,
+    t,
+    "Bearer",
+    { method: "POST", body: JSON.stringify({ role_id: -1, ...input }) },
+  );
+}
+
+export async function updateTimeLog(
+  a: Account,
+  t: string,
+  cardId: number,
+  logId: number,
+  input: {
+    time_spent: number;
+    for_date: string;
+    comment?: string | null;
+    role_id?: number;
+  },
+) {
+  return request<KaitenTimeLog>(
+    base(a) + `/cards/${cardId}/time-logs/${logId}`,
+    t,
+    "Bearer",
+    { method: "PATCH", body: JSON.stringify({ role_id: -1, ...input }) },
+  );
+}
+
+export async function deleteTimeLog(
+  a: Account,
+  t: string,
+  cardId: number,
+  logId: number,
+) {
+  return request<void>(
+    base(a) + `/cards/${cardId}/time-logs/${logId}`,
+    t,
+    "Bearer",
+    { method: "DELETE" },
+  );
 }
 export async function comments(a: Account, t: string, id: number) {
   return request<{ id: number; text: string }[]>(

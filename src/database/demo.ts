@@ -30,6 +30,7 @@ export async function demo() {
         columnId: 1,
         due: new Date(now + (index - 1) * 86400000).toISOString(),
         done: false,
+        state: 2,
         blocked: false,
         priority: 0,
         responsibleId: undefined,

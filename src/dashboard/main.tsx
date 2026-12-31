@@ -42,6 +42,7 @@ import * as kaiten from "../integrations/kaiten";
 import { PlannerTimeTracker } from "./PlannerTimeTracker";
 import { PlannerBotsPanel } from "../planner/PlannerBotsPanel";
 import { runPlannerBots } from "../planner/bots";
+import { startPlannerTimer, stopPlannerTimer } from "../planner/kaiten-sync";
 import "./style.css";
 
 type Page = "home" | "kaiten" | "planner" | "settings";
@@ -171,7 +172,9 @@ function App() {
         .filter((entry) => entry.source === "timer" && !entry.endedAt)
         .first();
       if (active) {
-        await db.plannerTimeEntries.update(active.key, { endedAt: Date.now() });
+        await stopPlannerTimer(active.accountId, active.taskKey, {
+          moveCardBack: true,
+        });
       }
     }).then((stopListening) => {
       unlisten = stopListening;
@@ -214,8 +217,13 @@ function App() {
   const desktopUpdate = useDesktopUpdates(busy);
   useEffect(() => {
     if (!id || !boards.length || boardDefaultsForAccount === id) return;
-    setBoardId(boards[0].id);
-    setColumnId(boards[0].columns[0]?.id || 0);
+    const savedBoardId = Number(
+      localStorage.getItem(`plannerDefaultKaitenBoard:${id}`),
+    );
+    const defaultBoard =
+      boards.find((board) => board.id === savedBoardId) || boards[0];
+    setBoardId(defaultBoard.id);
+    setColumnId(defaultBoard.columns[0]?.id || 0);
     setBoardDefaultsForAccount(id);
   }, [boards, id, boardDefaultsForAccount]);
   useEffect(() => setRememberToken(remembered), [id, remembered]);
@@ -334,6 +342,8 @@ function App() {
       ?.columns.find((column) => column.id === columnId);
     const selectedColumnIsDone = !!selectedColumn &&
       /готов|заверш|выполн|done|complete|closed/i.test(selectedColumn.name);
+    const selectedColumnIsWork = !!selectedColumn &&
+      /в\s*работе|работает|выполня|in[ -]?progress|doing|active/i.test(selectedColumn.name);
     const task: PlannerTask = {
       key: old?.key || `${id}:${crypto.randomUUID()}`,
       accountId: id,
@@ -353,9 +363,17 @@ function App() {
       ...(selectedColumnIsDone
         ? { previousColumnId: old?.previousColumnId || old?.columnId }
         : {}),
+      ...(old?.workReturnColumnId !== undefined
+        ? { workReturnColumnId: old.workReturnColumnId }
+        : {}),
       ...(old?.createdCardId ? { createdCardId: old.createdCardId } : {}),
       ...(old?.kaitenCardId ? { kaitenCardId: old.kaitenCardId } : {}),
     };
+    if (
+      selectedColumnIsWork && old && old.columnId !== task.columnId &&
+      task.workReturnColumnId === undefined
+    ) task.workReturnColumnId = old.columnId;
+    if (!selectedColumnIsWork) delete task.workReturnColumnId;
     const linkedCardId = old?.createdCardId || old?.kaitenCardId;
     const kaitenFieldsChanged = !!old && (
       old.title !== task.title ||
@@ -368,6 +386,7 @@ function App() {
     const syncKaiten = old && linkedCardId && account.kaiten && kaitenFieldsChanged
       ? await confirmAction(`Отправить изменения задачи «${task.title}» в Kaiten?`)
       : false;
+    let remoteCard: Card | undefined;
     if (kaitenColumnChanged && linkedCardId && account.kaiten && !syncKaiten) {
       setStatus("Перенос связанной карточки отменён: изменение колонки не сохранено в планировщике.");
       return;
@@ -376,13 +395,14 @@ function App() {
       try {
         const auth = await secret(id, "kaiten");
         if (!auth) throw new Error("Повторно подключите Kaiten в настройках.");
-        await kaiten.updateCard(account, auth, linkedCardId, {
+        remoteCard = await kaiten.updateCard(account, auth, linkedCardId, {
           title: old.createdCardId ? `#${linkedCardId} ${task.title}` : task.title,
           description: task.description || null,
           due_date: task.due ? new Date(task.due).toISOString() : null,
           board_id: task.boardId || undefined,
           column_id: task.columnId || undefined,
         });
+        await db.cards.put(remoteCard);
         setStatus(`Изменения задачи #${linkedCardId} отправлены в Kaiten.`);
       } catch (error) {
         setStatus(error instanceof Error ? error.message : "Не удалось обновить задачу в Kaiten.");
@@ -391,6 +411,10 @@ function App() {
     }
     if (old) await db.plannerTasks.put(task);
     else await db.plannerTasks.add(task);
+    if (old && linkedCardId && remoteCard && old.columnId !== task.columnId) {
+      if (remoteCard.state === 2) await startPlannerTimer(id, task.key);
+      else await stopPlannerTimer(id, task.key, { moveCardBack: false });
+    }
     if (old && linkedCardId && kaitenFieldsChanged && !syncKaiten) {
       setStatus("Изменения сохранены в планировщике. Kaiten не менялся.");
     }
@@ -429,6 +453,7 @@ function App() {
         error: "",
         updatedAt: Date.now(),
       });
+      if (card.state === 2) await startPlannerTimer(id, task.key);
       await refreshKaiten();
     } catch (error) {
       await db.plannerTasks.update(task.key, {
@@ -796,6 +821,11 @@ function App() {
                       <small>
                         {boards.find((board) => board.id === card.boardId)
                           ?.name || "Kaiten"}
+                        {" · "}
+                        {boards
+                          .find((board) => board.id === card.boardId)
+                          ?.columns.find((column) => column.id === card.columnId)
+                          ?.name || ""}
                         {card.due
                           ? ` · срок ${card.due.slice(0, 10)}`
                           : " · без срока"}
@@ -1117,12 +1147,12 @@ function App() {
                               ? `Старт ${new Date(task.plannedStartAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })} · `
                               : ""}
                             {task.estimatedMinutes ? `оценка ${task.estimatedMinutes} мин · ` : ""}
-                            {task.state === "created"
-                              ? `Задача Kaiten #${kaitenCardId ?? ""} создана`
-                              : task.state === "error"
-                                ? `Ошибка Kaiten: ${task.error}`
-                                : card
-                                  ? "Связана с Kaiten"
+                            {task.state === "error"
+                              ? `Ошибка Kaiten: ${task.error}`
+                              : card
+                                ? `Kaiten · ${card.state === 2 ? "В работе" : card.state === 3 ? "Готово" : "В очереди"}`
+                                : task.state === "created"
+                                  ? `Задача Kaiten #${kaitenCardId ?? ""} создана`
                                   : "Локальная задача"}
                           </small>
                           {kaitenCardId && (
