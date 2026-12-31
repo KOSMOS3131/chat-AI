@@ -2,7 +2,13 @@ import { desktop } from "../platform";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { db, key } from "../database";
 import type { Account } from "../types";
-export async function notify(a: Account, id: string, title: string, cardId?: number) {
+export async function notify(
+  a: Account,
+  id: string,
+  title: string,
+  cardId?: number,
+  allowOutsideWorkingHours = false,
+) {
   const k = key(a.id, id);
   if (await db.notifications.get(k)) return;
   await db.notifications.add({
@@ -44,7 +50,7 @@ export async function notify(a: Account, id: string, title: string, cardId?: num
   if (
     a.notifications &&
     !quiet &&
-    working &&
+    (working || allowOutsideWorkingHours) &&
     (desktop || globalThis.chrome?.notifications)
   ) {
     if (desktop) {

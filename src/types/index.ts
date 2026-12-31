@@ -108,16 +108,36 @@ export interface PlannerTask {
   title: string;
   description: string;
   due: string;
+  plannedStartAt?: number;
+  estimatedMinutes?: number;
   remindAt?: number;
   remindedAt?: number;
   boardId: number;
   columnId: number;
+  previousColumnId?: number;
   createdCardId?: number;
   kaitenCardId?: number;
   completedAt?: number;
   state: "draft" | "creating" | "created" | "error";
   error?: string;
   updatedAt: number;
+}
+export type PlannerBotId = "day-start" | "task-switch" | "overrun" | "day-summary";
+export interface PlannerBotSettings {
+  key: string;
+  accountId: string;
+  enabled: Record<PlannerBotId, boolean>;
+  switchLeadMinutes: number;
+  overrunPercent: number;
+  updatedAt: number;
+}
+export interface PlannerBotRun {
+  key: string;
+  accountId: string;
+  botId: PlannerBotId;
+  taskKey?: string;
+  time: number;
+  message: string;
 }
 export interface PlannerTimeEntry {
   key: string;

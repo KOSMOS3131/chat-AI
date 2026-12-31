@@ -251,7 +251,9 @@ export async function updateCard(
   id: number,
   patch: {
     title?: string;
-    due_date?: string;
+    description?: string | null;
+    due_date?: string | null;
+    board_id?: number;
     column_id?: number;
     asap?: boolean;
     responsible_id?: number;

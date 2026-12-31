@@ -8,6 +8,8 @@ import type {
   Cursor,
   KaitenCompletion,
   PlannerTimeEntry,
+  PlannerBotSettings,
+  PlannerBotRun,
 } from "../types";
 export interface EncryptedAuthorization {
   iv: Uint8Array<ArrayBuffer>;
@@ -36,6 +38,8 @@ class Database extends Dexie {
   plannerTasks!: Table<PlannerTask, string>;
   kaitenCompletions!: Table<KaitenCompletion, string>;
   plannerTimeEntries!: Table<PlannerTimeEntry, string>;
+  plannerBotSettings!: Table<PlannerBotSettings, string>;
+  plannerBotRuns!: Table<PlannerBotRun, string>;
   constructor() {
     super("ai-chat-manager");
     this.version(1).stores({
@@ -165,7 +169,10 @@ class Database extends Dexie {
         await tx.table("notifications").clear();
       });
     this.version(9)
-      .stores({})
+      .stores({
+        plannerBotSettings: "key,accountId",
+        plannerBotRuns: "key,accountId,[accountId+time],[accountId+botId+time]",
+      })
       .upgrade(async (tx) => {
         const tasks = await tx.table("plannerTasks").toArray();
         const messageTasks = tasks

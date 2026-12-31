@@ -1,3 +1,9 @@
+# 0.1.64
+
+- Added planner bots for scheduled timer starts, task-switch reminders, overruns, and daily summaries.
+- Added planned start times and duration estimates to local and Kaiten-linked planner tasks.
+- Added bot settings and an activity history; Kaiten updates still require confirmation.
+
 # 0.1.61
 
 - Number new Kaiten card titles with the created card ID.

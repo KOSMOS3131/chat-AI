@@ -40,6 +40,8 @@ import { useDesktopUpdates } from "../platform/updates";
 import { sync as syncAccount } from "../monitoring/sync";
 import * as kaiten from "../integrations/kaiten";
 import { PlannerTimeTracker } from "./PlannerTimeTracker";
+import { PlannerBotsPanel } from "../planner/PlannerBotsPanel";
+import { runPlannerBots } from "../planner/bots";
 import "./style.css";
 
 type Page = "home" | "kaiten" | "planner" | "settings";
@@ -51,6 +53,10 @@ const pages: [Page, string, typeof House][] = [
 ];
 const dayKey = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+const toDateTimeLocal = (stamp: number) => {
+  const date = new Date(stamp);
+  return `${dayKey(date)}T${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+};
 const formatTime = (milliseconds: number) => {
   const minutes = Math.floor(milliseconds / 60000);
   const hours = Math.floor(minutes / 60);
@@ -197,11 +203,14 @@ function App() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [due, setDue] = useState("");
+  const [plannedStart, setPlannedStart] = useState("");
+  const [estimatedMinutes, setEstimatedMinutes] = useState("");
   const [boardId, setBoardId] = useState(0);
   const [columnId, setColumnId] = useState(0);
   const [boardDefaultsForAccount, setBoardDefaultsForAccount] = useState("");
   const [editingKey, setEditingKey] = useState("");
   const [selectedDay, setSelectedDay] = useState("");
+  const [plannerView, setPlannerView] = useState<"active" | "completed">("active");
   const desktopUpdate = useDesktopUpdates(busy);
   useEffect(() => {
     if (!id || !boards.length || boardDefaultsForAccount === id) return;
@@ -210,6 +219,15 @@ function App() {
     setBoardDefaultsForAccount(id);
   }, [boards, id, boardDefaultsForAccount]);
   useEffect(() => setRememberToken(remembered), [id, remembered]);
+
+  useEffect(() => {
+    if (!editingKey) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") resetForm();
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [editingKey]);
 
   useEffect(() => {
     if (!account?.kaiten || !account.enabled) return;
@@ -224,6 +242,24 @@ function App() {
     );
     return () => window.clearInterval(timer);
   }, [account?.id, account?.kaiten, account?.enabled, account?.interval]);
+  useEffect(() => {
+    if (!account) return;
+    let running = false;
+    const check = async () => {
+      if (running) return;
+      running = true;
+      try {
+        await runPlannerBots(account);
+      } catch (error) {
+        console.error("Planner bots failed", error);
+      } finally {
+        running = false;
+      }
+    };
+    void check();
+    const timer = window.setInterval(() => void check(), 15_000);
+    return () => window.clearInterval(timer);
+  }, [account?.id]);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
@@ -283,6 +319,8 @@ function App() {
     setTitle("");
     setDescription("");
     setDue("");
+    setPlannedStart("");
+    setEstimatedMinutes("");
     setBoardId(0);
     setColumnId(0);
     setEditingKey("");
@@ -291,6 +329,11 @@ function App() {
     event.preventDefault();
     if (!account || !title.trim()) return;
     const old = tasks.find((task) => task.key === editingKey);
+    const selectedColumn = boards
+      .find((board) => board.id === boardId)
+      ?.columns.find((column) => column.id === columnId);
+    const selectedColumnIsDone = !!selectedColumn &&
+      /готов|заверш|выполн|done|complete|closed/i.test(selectedColumn.name);
     const task: PlannerTask = {
       key: old?.key || `${id}:${crypto.randomUUID()}`,
       accountId: id,
@@ -298,15 +341,54 @@ function App() {
       title: title.trim(),
       description: description.trim(),
       due,
+      ...(plannedStart ? { plannedStartAt: new Date(plannedStart).getTime() } : {}),
+      ...(estimatedMinutes ? { estimatedMinutes: Number(estimatedMinutes) } : {}),
       boardId,
       columnId,
       state: old?.state || "draft",
       updatedAt: Date.now(),
-      ...(old?.completedAt ? { completedAt: old.completedAt } : {}),
+      ...(selectedColumnIsDone
+        ? { completedAt: old?.completedAt || Date.now() }
+        : {}),
+      ...(selectedColumnIsDone
+        ? { previousColumnId: old?.previousColumnId || old?.columnId }
+        : {}),
       ...(old?.createdCardId ? { createdCardId: old.createdCardId } : {}),
+      ...(old?.kaitenCardId ? { kaitenCardId: old.kaitenCardId } : {}),
     };
+    const linkedCardId = old?.createdCardId || old?.kaitenCardId;
+    const kaitenFieldsChanged = !!old && (
+      old.title !== task.title ||
+      old.description !== task.description ||
+      old.due !== task.due ||
+      old.boardId !== task.boardId ||
+      old.columnId !== task.columnId
+    );
+    const syncKaiten = old && linkedCardId && account.kaiten && kaitenFieldsChanged
+      ? await confirmAction(`Отправить изменения задачи «${task.title}» в Kaiten?`)
+      : false;
+    if (old && linkedCardId && account.kaiten && syncKaiten) {
+      try {
+        const auth = await secret(id, "kaiten");
+        if (!auth) throw new Error("Повторно подключите Kaiten в настройках.");
+        await kaiten.updateCard(account, auth, linkedCardId, {
+          title: old.createdCardId ? `#${linkedCardId} ${task.title}` : task.title,
+          description: task.description || null,
+          due_date: task.due ? new Date(task.due).toISOString() : null,
+          board_id: task.boardId || undefined,
+          column_id: task.columnId || undefined,
+        });
+        setStatus(`Изменения задачи #${linkedCardId} отправлены в Kaiten.`);
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : "Не удалось обновить задачу в Kaiten.");
+        return;
+      }
+    }
     if (old) await db.plannerTasks.put(task);
     else await db.plannerTasks.add(task);
+    if (old && linkedCardId && kaitenFieldsChanged && !syncKaiten) {
+      setStatus("Изменения сохранены в планировщике. Kaiten не менялся.");
+    }
     resetForm();
     if (createInKaiten) await createCardInKaiten(task);
   }
@@ -338,6 +420,7 @@ function App() {
       await db.plannerTasks.update(task.key, {
         state: "created",
         createdCardId: card.id,
+        kaitenCardId: card.id,
         error: "",
         updatedAt: Date.now(),
       });
@@ -364,8 +447,14 @@ function App() {
     setTitle(task.title);
     setDescription(task.description);
     setDue(task.due);
+    setPlannedStart(task.plannedStartAt ? toDateTimeLocal(task.plannedStartAt) : "");
+    setEstimatedMinutes(task.estimatedMinutes ? String(task.estimatedMinutes) : "");
     setBoardId(task.boardId);
     setColumnId(task.columnId);
+    if (!boards.some((board) => board.id === task.boardId) && boards[0]) {
+      setBoardId(boards[0].id);
+      setColumnId(boards[0].columns[0]?.id || 0);
+    }
     setPage("planner");
   }
   async function deleteTask(task: PlannerTask) {
@@ -386,10 +475,43 @@ function App() {
     );
   }
   async function toggleComplete(task: PlannerTask) {
+    const cardId = task.createdCardId || task.kaitenCardId;
+    if (cardId && account?.kaiten) {
+      const taskBoard = boards.find((board) => board.id === task.boardId);
+      const doneColumn = taskBoard?.columns.find((column) =>
+        /готов|заверш|выполн|done|complete|closed/i.test(column.name),
+      );
+      const nextDone = !task.completedAt;
+      const nextColumn = nextDone
+        ? doneColumn
+        : taskBoard?.columns.find((column) => column.id === task.previousColumnId) ||
+          taskBoard?.columns.find((column) => column.id !== doneColumn?.id);
+      if (!nextColumn) {
+        setStatus("Не нашёл колонку «Готово» в доске Kaiten. Откройте редактирование и выберите колонку вручную.");
+        return;
+      }
+      try {
+        const auth = await secret(id, "kaiten");
+        if (!auth) throw new Error("Повторно подключите Kaiten в настройках.");
+        await kaiten.updateCard(account, auth, cardId, {
+          board_id: task.boardId,
+          column_id: nextColumn.id,
+        });
+        await refreshKaiten();
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : "Не удалось изменить статус в Kaiten.");
+        return;
+      }
+      await db.plannerTasks.update(task.key, {
+        columnId: nextColumn.id,
+        previousColumnId: nextDone ? task.columnId : undefined,
+      });
+    }
     await db.plannerTasks.update(task.key, {
       completedAt: task.completedAt ? undefined : Date.now(),
       updatedAt: Date.now(),
     });
+    if (task.completedAt) setPlannerView("active");
   }
   async function moveTaskToTomorrow(task: PlannerTask) {
     const tomorrow = new Date();
@@ -715,10 +837,18 @@ function App() {
               )}
             </section>
           )}
-          {page === "planner" && (
+          {page === "planner" && account && (
+            <>
+            <PlannerBotsPanel account={account} />
             <div className="planner-layout">
+              <div
+                className={editingKey ? "planner-modal-backdrop" : ""}
+                onMouseDown={(event) => {
+                  if (editingKey && event.target === event.currentTarget) resetForm();
+                }}
+              >
               <form
-                className="panel form planner-form"
+                className={`panel form planner-form ${editingKey ? "planner-edit-modal" : ""}`}
                 onSubmit={(event) => void saveTask(event, false)}
               >
                 <h2>{editingKey ? "Изменить задачу" : "Новая задача"}</h2>
@@ -742,6 +872,25 @@ function App() {
                   />
                 </label>
                 <div className="planner-fields">
+                  <label>
+                    Начать в
+                    <input
+                      type="datetime-local"
+                      value={plannedStart}
+                      onChange={(event) => setPlannedStart(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Оценка, мин
+                    <input
+                      type="number"
+                      min="1"
+                      max="1440"
+                      value={estimatedMinutes}
+                      onChange={(event) => setEstimatedMinutes(event.target.value)}
+                      placeholder="Например, 45"
+                    />
+                  </label>
                   <label>
                     Срок
                     <input
@@ -828,6 +977,7 @@ function App() {
                   )}
                 </div>
               </form>
+              </div>
               <section className="panel">
                 {(() => {
                   const today = dayKey(new Date());
@@ -897,6 +1047,18 @@ function App() {
                 </div>
                 <div className="planner-view-tabs">
                   <button
+                    className={plannerView === "active" ? "selected" : ""}
+                    onClick={() => setPlannerView("active")}
+                  >
+                    Актуальные ({tasks.filter((task) => !task.completedAt).length})
+                  </button>
+                  <button
+                    className={plannerView === "completed" ? "selected" : ""}
+                    onClick={() => setPlannerView("completed")}
+                  >
+                    Выполненные ({tasks.filter((task) => !!task.completedAt).length})
+                  </button>
+                  <button
                     className={
                       selectedDay === dayKey(new Date()) ? "selected" : ""
                     }
@@ -912,9 +1074,16 @@ function App() {
                   </button>
                 </div>
                 {tasks
+                  .filter((task) =>
+                    plannerView === "completed"
+                      ? !!task.completedAt
+                      : !task.completedAt,
+                  )
                   .filter((task) => !selectedDay || task.due === selectedDay)
                   .map((task) => {
                     const card = cardForTask(task);
+                    const kaitenCardId =
+                      task.createdCardId || task.kaitenCardId || card?.id;
                     return (
                       <div className="task planner-task" key={task.key}>
                         <button
@@ -939,14 +1108,23 @@ function App() {
                           <strong>{task.title}</strong>
                           <small>
                             {task.due ? `Срок ${task.due}` : "Без срока"} ·{" "}
+                            {task.plannedStartAt
+                              ? `Старт ${new Date(task.plannedStartAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })} · `
+                              : ""}
+                            {task.estimatedMinutes ? `оценка ${task.estimatedMinutes} мин · ` : ""}
                             {task.state === "created"
-                              ? "Карточка создана в Kaiten"
+                              ? `Задача Kaiten #${kaitenCardId ?? ""} создана`
                               : task.state === "error"
                                 ? `Ошибка Kaiten: ${task.error}`
                                 : card
                                   ? "Связана с Kaiten"
                                   : "Локальная задача"}
                           </small>
+                          {kaitenCardId && (
+                            <small className="planner-kaiten-id">
+                              Номер задачи в Kaiten: #{kaitenCardId}
+                            </small>
+                          )}
                           {card && account && (
                             <a
                               className="task-link"
@@ -981,13 +1159,16 @@ function App() {
                       </div>
                     );
                   })}
-                {tasks.filter(
-                  (task) => !selectedDay || task.due === selectedDay,
-                ).length === 0 && (
+                {tasks.filter((task) =>
+                  plannerView === "completed"
+                    ? !!task.completedAt
+                    : !task.completedAt,
+                ).filter((task) => !selectedDay || task.due === selectedDay).length === 0 && (
                   <div className="empty">На выбранную дату задач нет.</div>
                 )}
               </section>
             </div>
+            </>
           )}
           {page === "settings" && (
             <div className="settings-grid">

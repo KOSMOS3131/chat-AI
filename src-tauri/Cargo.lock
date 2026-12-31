@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "ai-chat-manager"
-version = "0.1.63"
+version = "0.1.64"
 dependencies = [
  "serde",
  "serde_json",
