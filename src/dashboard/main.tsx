@@ -16,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   Settings,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { db, removeAccount } from "../database";
@@ -36,10 +37,11 @@ import {
   setSecret,
 } from "../security";
 import { deleteVault } from "../security/vault";
-import { desktop, openExternal, confirmAction } from "../platform";
+import { desktop, openExternal, confirmAction, platformStorage } from "../platform";
 import { useDesktopUpdates } from "../platform/updates";
 import { sync as syncAccount } from "../monitoring/sync";
 import * as kaiten from "../integrations/kaiten";
+import { answer as askAI } from "../ai";
 import { PlannerTimeTracker } from "./PlannerTimeTracker";
 import { PlannerBotsPanel } from "../planner/PlannerBotsPanel";
 import { runPlannerBots } from "../planner/bots";
@@ -65,6 +67,12 @@ const formatTime = (milliseconds: number) => {
   return hours
     ? `${hours} ч ${String(minutes % 60).padStart(2, "0")} мин`
     : `${minutes} мин`;
+};
+const plannerTaskTitle = (task: PlannerTask) => {
+  const cardId = task.createdCardId || task.kaitenCardId;
+  return cardId && !task.title.startsWith(`#${cardId} `)
+    ? `#${cardId} ${task.title}`
+    : task.title;
 };
 
 function App() {
@@ -218,9 +226,18 @@ function App() {
   const [reportWork, setReportWork] = useState("");
   const [reportIssues, setReportIssues] = useState("");
   const [reportResult, setReportResult] = useState("");
+  const [polishedReport, setPolishedReport] = useState("");
+  const [aiEndpointDraft, setAiEndpointDraft] = useState("https://llm-ai.inventive.ru/v1/chat/completions");
+  const [aiModelDraft, setAiModelDraft] = useState("local-llm-low");
+  const [aiTokenDraft, setAiTokenDraft] = useState("");
   const [selectedDay, setSelectedDay] = useState("");
   const [plannerView, setPlannerView] = useState<"active" | "completed">("active");
   const desktopUpdate = useDesktopUpdates(busy);
+  useEffect(() => {
+    setAiEndpointDraft(account?.ai.endpoint || "https://llm-ai.inventive.ru/v1/chat/completions");
+    setAiModelDraft(account?.ai.model || "local-llm-low");
+    setAiTokenDraft("");
+  }, [account?.id]);
   useEffect(() => {
     if (!id || !boards.length || boardDefaultsForAccount === id) return;
     const savedBoardId = Number(
@@ -329,6 +346,31 @@ function App() {
     }
   }
 
+  async function connectAI() {
+    if (!account) return;
+    let url = aiEndpointDraft.trim().replace(/\/$/, "");
+    if (/\/v1$/i.test(url)) url += "/chat/completions";
+    const model = aiModelDraft.trim();
+    if (!url || !model) return;
+    setBusy(true);
+    setStatus("");
+    try {
+      await grant(url);
+      if (aiTokenDraft.trim()) await setSecret(account.id, "ai", aiTokenDraft.trim());
+      else await clearServiceSecret(account.id, "ai");
+      await platformStorage.session.set({ ["ai-origin:" + account.id]: new URL(url).origin });
+      await db.accounts.update(account.id, {
+        ai: { ...account.ai, provider: "openai-compatible", endpoint: url, model, consent: true },
+      });
+      setAiTokenDraft("");
+      setStatus(`Подключена модель ${model}. Можно улучшить отчёт и проверить черновик.`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Не удалось подключить корпоративную модель.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function resetForm() {
     setTitle("");
     setDescription("");
@@ -339,7 +381,7 @@ function App() {
     setColumnId(0);
     setEditingKey("");
   }
-  const reportText = [
+  const reportText = polishedReport || [
     "Отчёт о выполненной работе",
     `Задача: ${reportTask?.title || ""}`,
     `Запрос / причина обращения: ${reportRequest.trim()}`,
@@ -347,6 +389,33 @@ function App() {
     `Проблемы: ${reportIssues.trim()}`,
     `Результат: ${reportResult.trim()}`,
   ].join("\n\n");
+  async function polishTaskReport() {
+    if (!account || !reportTask || !reportRequest.trim() || !reportWork.trim() || !reportIssues.trim() || !reportResult.trim()) return;
+    setBusy(true);
+    try {
+      const source = [
+        "Отчёт о выполненной работе",
+        `Задача: ${reportTask.title}`,
+        `Запрос / причина обращения: ${reportRequest.trim()}`,
+        `Выполнено: ${reportWork.trim()}`,
+        `Проблемы: ${reportIssues.trim()}`,
+        `Результат: ${reportResult.trim()}`,
+      ].join("\n\n");
+      const result = await askAI(
+        account,
+        `Отредактируй следующий отчёт о работе. Сохрани все факты и структуру, исправь язык и сделай формулировки ясными, деловыми и конструктивными. Не добавляй сведений, которых нет в исходнике. Верни только готовый текст отчёта, без пояснений.\n\n${source}`,
+        [],
+        [],
+      );
+      if (!result.trim()) throw new Error("ИИ вернул пустой текст.");
+      setPolishedReport(result.trim());
+      setStatus("Черновик отчёта улучшен ИИ. Проверьте текст перед отправкой.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Не удалось улучшить отчёт с помощью ИИ.");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function sendTaskReport(event: React.FormEvent) {
     event.preventDefault();
     if (!account || !reportTask || !reportRequest.trim() || !reportWork.trim() || !reportIssues.trim() || !reportResult.trim()) return;
@@ -363,6 +432,7 @@ function App() {
       setReportWork("");
       setReportIssues("");
       setReportResult("");
+      setPolishedReport("");
       setStatus(`Отчёт отправлен в Kaiten, задача #${cardId}.`);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Не удалось отправить отчёт в Kaiten.");
@@ -596,7 +666,6 @@ function App() {
           task.kaitenCardId === card.id || task.createdCardId === card.id,
       )
     ) {
-      setPage("planner");
       return;
     }
     const key = `${id}:${crypto.randomUUID()}`;
@@ -613,10 +682,20 @@ function App() {
       state: "draft",
       updatedAt: Date.now(),
     });
-    setPage("planner");
   }
 
-  const activeTasks = tasks.filter((task) => !task.completedAt);
+  const taskIsRequestedByMe = (task: PlannerTask) => {
+    const card = cards.find(
+      (item) => item.id === (task.createdCardId || task.kaitenCardId),
+    );
+    return !!(
+      account?.profile.kaitenId &&
+      card?.requesterId != null &&
+      String(card.requesterId) === account.profile.kaitenId
+    );
+  };
+  const plannerTasks = tasks.filter((task) => !taskIsRequestedByMe(task));
+  const activeTasks = plannerTasks.filter((task) => !task.completedAt);
   const visibleCards = cards.filter(
     (card) =>
       !account?.boardIds.length || account.boardIds.includes(card.boardId),
@@ -806,7 +885,7 @@ function App() {
                   <div className="task" key={task.key}>
                     <span className="task-dot" />
                     <div>
-                      <strong>{task.title}</strong>
+                      <strong>{plannerTaskTitle(task)}</strong>
                       <small>
                         {task.due ? `Срок ${task.due}` : "Без срока"}
                       </small>
@@ -896,8 +975,21 @@ function App() {
                         Открыть в Kaiten <ExternalLink size={12} />
                       </a>
                     </div>
-                    <button onClick={() => void addCardToPlanner(card)}>
-                      В планировщик
+                    <button
+                      onClick={() => void addCardToPlanner(card)}
+                      disabled={tasks.some(
+                        (task) =>
+                          task.kaitenCardId === card.id ||
+                          task.createdCardId === card.id,
+                      )}
+                    >
+                      {tasks.some(
+                        (task) =>
+                          task.kaitenCardId === card.id ||
+                          task.createdCardId === card.id,
+                      )
+                        ? "Перемещено в планировщик"
+                        : "В планировщик"}
                     </button>
                   </div>
                 ))}
@@ -1058,7 +1150,7 @@ function App() {
                       task.completedAt &&
                       dayKey(new Date(task.completedAt)) === today,
                   );
-                  const remaining = tasks.filter((task) => !task.completedAt);
+                  const remaining = activeTasks;
                   const plannedToday = remaining.filter(
                     (task) => task.due === today,
                   );
@@ -1090,7 +1182,7 @@ function App() {
                         <ul className="planner-day-summary-list">
                           {plannedToday.map((task) => (
                             <li key={task.key}>
-                              <span>{task.title}</span>
+                              <span>{plannerTaskTitle(task)}</span>
                               <button onClick={() => void moveTaskToTomorrow(task)}>
                                 На завтра
                               </button>
@@ -1122,13 +1214,13 @@ function App() {
                     className={plannerView === "active" ? "selected" : ""}
                     onClick={() => setPlannerView("active")}
                   >
-                    Актуальные ({tasks.filter((task) => !task.completedAt).length})
+                    Актуальные ({plannerTasks.filter((task) => !task.completedAt).length})
                   </button>
                   <button
                     className={plannerView === "completed" ? "selected" : ""}
                     onClick={() => setPlannerView("completed")}
                   >
-                    Выполненные ({tasks.filter((task) => !!task.completedAt).length})
+                    Выполненные ({plannerTasks.filter((task) => !!task.completedAt).length})
                   </button>
                   <button
                     className={
@@ -1145,7 +1237,7 @@ function App() {
                     Все даты
                   </button>
                 </div>
-                {tasks
+                {plannerTasks
                   .filter((task) =>
                     plannerView === "completed"
                       ? !!task.completedAt
@@ -1177,7 +1269,7 @@ function App() {
                             task.completedAt ? "planner-task-done" : ""
                           }
                         >
-                          <strong>{task.title}</strong>
+                          <strong>{plannerTaskTitle(task)}</strong>
                           <small>
                             {task.due ? `Срок ${task.due}` : "Без срока"} ·{" "}
                             {task.plannedStartAt
@@ -1228,9 +1320,29 @@ function App() {
                               setReportWork("");
                               setReportIssues("");
                               setReportResult("");
+                              setPolishedReport("");
                             }}
                           >
                             <FileText size={14} /> Отчёт
+                          </button>
+                        )}
+                        {!kaitenCardId && account?.kaiten && (
+                          <button
+                            type="button"
+                            disabled={
+                              busy ||
+                              task.state === "creating" ||
+                              !task.boardId ||
+                              !task.columnId
+                            }
+                            title={
+                              !task.boardId || !task.columnId
+                                ? "Выберите доску и колонку в настройках задачи"
+                                : undefined
+                            }
+                            onClick={() => void createCardInKaiten(task)}
+                          >
+                            <Plus size={14} /> Создать в Kaiten
                           </button>
                         )}
                         <button disabled={busy} onClick={() => editTask(task)}>
@@ -1246,7 +1358,7 @@ function App() {
                       </div>
                     );
                   })}
-                {tasks.filter((task) =>
+                {plannerTasks.filter((task) =>
                   plannerView === "completed"
                     ? !!task.completedAt
                     : !task.completedAt,
@@ -1280,9 +1392,14 @@ function App() {
                   </label>
                   <div className="planner-report-preview">
                     <strong>Предпросмотр комментария</strong>
-                    <pre>{reportText}</pre>
+                    {polishedReport ? (
+                      <textarea aria-label="Черновик отчёта после редактирования ИИ" rows={12} value={polishedReport} onChange={(event) => setPolishedReport(event.target.value)} />
+                    ) : <pre>{reportText}</pre>}
                   </div>
                   <div className="planner-form-actions">
+                    <button type="button" disabled={busy || !reportRequest.trim() || !reportWork.trim() || !reportIssues.trim() || !reportResult.trim() || account?.ai.provider === "local"} onClick={() => void polishTaskReport()} title={account?.ai.provider === "local" ? "Для редактирования выберите настроенный AI-провайдер" : undefined}>
+                      <Sparkles size={15} /> {busy ? "Обрабатываю…" : "Улучшить с ИИ"}
+                    </button>
                     <button className="primary" type="submit" disabled={busy || !reportRequest.trim() || !reportWork.trim() || !reportIssues.trim() || !reportResult.trim()}>
                       <FileText size={15} /> {busy ? "Отправляю…" : "Отправить отчёт в Kaiten"}
                     </button>
@@ -1403,6 +1520,25 @@ function App() {
                     </button>
                   </>
                 )}
+              </section>
+              <section className="panel form">
+                <h2>Корпоративная AI-модель</h2>
+                <label>
+                  API endpoint
+                  <input type="url" required value={aiEndpointDraft} onChange={(event) => setAiEndpointDraft(event.target.value)} placeholder="https://llm-ai.inventive.ru/v1/chat/completions" />
+                </label>
+                <label>
+                  Модель
+                  <input required value={aiModelDraft} onChange={(event) => setAiModelDraft(event.target.value)} placeholder="local-llm-low" />
+                </label>
+                <label>
+                  API-ключ (если требуется)
+                  <input type="password" autoComplete="new-password" value={aiTokenDraft} onChange={(event) => setAiTokenDraft(event.target.value)} placeholder="Оставьте пустым, если ключ не нужен" />
+                </label>
+                <button className="primary" disabled={busy || !aiEndpointDraft.trim() || !aiModelDraft.trim()} onClick={() => void connectAI()}>
+                  Подключить модель
+                </button>
+                {account?.ai.provider === "openai-compatible" && <p className="muted">Сейчас подключена: {account.ai.model} · {account.ai.endpoint}</p>}
               </section>
               <section className="panel form">
                 <h2>Профиль</h2>

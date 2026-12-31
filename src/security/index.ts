@@ -92,7 +92,11 @@ export async function setRememberAuthorization(id: string, enabled: boolean) {
     }
   });
 }
-export async function clearServiceSecret(id: string, kind: "kaiten") {
+export async function clearServiceSecret(id: string, kind: "kaiten" | "ai") {
+  if (kind === "ai") {
+    await platformStorage.session.remove(slot(id, kind));
+    return;
+  }
   const record = await db.rememberedAuth.get(id);
   if (record) {
     delete record.kaiten;

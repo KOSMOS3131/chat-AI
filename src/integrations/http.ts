@@ -84,7 +84,7 @@ export async function request<T>(
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
-        Authorization: scheme + " " + token,
+        ...(token ? { Authorization: scheme + " " + token } : {}),
         ...init.headers,
       },
     });

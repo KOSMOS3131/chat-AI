@@ -11,9 +11,12 @@ export const botDefaults: Omit<
     overrun: true,
     "day-summary": true,
     "work-sync": true,
+    deadlines: true,
+    "schedule-conflicts": true,
   },
   switchLeadMinutes: 5,
   overrunPercent: 20,
+  deadlineLeadDays: 1,
 };
 
 export async function getBotSettings(accountId: string) {

@@ -848,7 +848,7 @@ header {
 }
 .planner-bot-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 .planner-bot-card {
@@ -871,6 +871,20 @@ header {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.45;
+}
+.planner-bot-details {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.planner-bot-details summary {
+  color: var(--text);
+  cursor: pointer;
+  font-weight: 600;
+}
+.planner-bot-details small {
+  display: block;
+  margin-top: 6px;
 }
 .planner-bot-options {
   display: flex;
@@ -1530,6 +1544,9 @@ body[data-mode="options"] .compact .settings-grid {
   }
 }
 @media (max-width: 720px) {
+  .planner-bot-grid {
+    grid-template-columns: 1fr;
+  }
   .sidebar {
     display: none;
   }

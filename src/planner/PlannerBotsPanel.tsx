@@ -3,34 +3,65 @@ import { db } from "../database";
 import type { Account, PlannerBotId, PlannerBotSettings } from "../types";
 import { getBotSettings, saveBotSettings } from "./bot-settings";
 
-const labels: { id: PlannerBotId; name: string; description: string }[] = [
+const labels: {
+  id: PlannerBotId;
+  name: string;
+  description: string;
+  scenario: string;
+}[] = [
   {
     id: "day-start",
     name: "Старт дня",
     description:
-      "Запускает таймер в запланированное время и переводит связанную карточку Kaiten в работу.",
+      "В назначенное время запускает локальный таймер задачи из планировщика.",
+    scenario:
+      "Срабатывает по времени начала задачи. Не запускает второй таймер, если уже учтена эта задача или работает другой таймер; в последнем случае подсказывает, что проверить. Статус карточки Kaiten не меняет.",
   },
   {
     id: "task-switch",
     name: "Переход между задачами",
     description: "Заранее напоминает о следующей задаче с временем начала.",
+    scenario:
+      "Выбирает ближайшую незавершённую задачу и напоминает за заданное число минут до её старта.",
   },
   {
     id: "overrun",
     name: "Контроль перерасхода",
     description: "Предупреждает, если таймер превысил оценку задачи.",
+    scenario:
+      "Сравнивает время текущего таймера с оценкой задачи и выбранным порогом. Предлагает пересмотреть план, но не меняет оценку автоматически.",
   },
   {
     id: "day-summary",
     name: "Итоги дня",
     description:
       "Подводит итоги по хронометражу и выполненным задачам в конце рабочего дня.",
+    scenario:
+      "Берёт время окончания из расписания профиля, суммирует записи за день и считает завершённые задачи.",
   },
   {
     id: "work-sync",
     name: "Таймер по статусу Kaiten",
     description:
-      "Запускает таймер при переходе карточки в работу и останавливает его при выходе из работы. Завершённое время отправляет в Kaiten.",
+      "Запускает и останавливает локальный таймер вслед за изменением статуса карточки.",
+    scenario:
+      "Проверяется при синхронизации Kaiten. Бот читает статусы и ведёт локальный таймер, но не меняет карточку и не отправляет запись времени. Отправить время можно вручную из учёта времени.",
+  },
+  {
+    id: "deadlines",
+    name: "Контроль сроков",
+    description:
+      "Заранее напоминает о приближающихся сроках и отмечает просроченные задачи.",
+    scenario:
+      "Проверяет дату задачи и не завершён ли она. Каждое напоминание отправляется один раз на текущий срок; перенос даты создаёт новый контроль.",
+  },
+  {
+    id: "schedule-conflicts",
+    name: "Конфликты расписания",
+    description:
+      "Находит пересечения запланированных задач с оценками длительности.",
+    scenario:
+      "Сравнивает начало и оценку длительности незавершённых задач. При изменении времени или оценки проверит конфликт снова.",
   },
 ];
 
@@ -68,8 +99,8 @@ export function PlannerBotsPanel({ account }: { account: Account }) {
       </div>
       <div className="planner-bot-grid">
         {labels.map((bot) => (
-          <label className="planner-bot-card" key={bot.id}>
-            <span className="planner-bot-toggle">
+          <div className="planner-bot-card" key={bot.id}>
+            <label className="planner-bot-toggle">
               <input
                 type="checkbox"
                 checked={settings.enabled[bot.id]}
@@ -78,9 +109,13 @@ export function PlannerBotsPanel({ account }: { account: Account }) {
                 }
               />
               <strong>{bot.name}</strong>
-            </span>
+            </label>
             <small>{bot.description}</small>
-          </label>
+            <details className="planner-bot-details">
+              <summary>Сценарий работы</summary>
+              <small>{bot.scenario}</small>
+            </details>
+          </div>
         ))}
       </div>
       <div className="planner-bot-options">
@@ -96,6 +131,20 @@ export function PlannerBotsPanel({ account }: { account: Account }) {
             <option value={5}>5 мин</option>
             <option value={10}>10 мин</option>
             <option value={15}>15 мин</option>
+          </select>
+        </label>
+        <label>
+          Напоминать о сроке за
+          <select
+            value={settings.deadlineLeadDays ?? 1}
+            onChange={(event) =>
+              update({ deadlineLeadDays: Number(event.target.value) })
+            }
+          >
+            <option value={0}>в день срока</option>
+            <option value={1}>за 1 день</option>
+            <option value={3}>за 3 дня</option>
+            <option value={7}>за неделю</option>
           </select>
         </label>
         <label>

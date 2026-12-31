@@ -127,7 +127,7 @@ export async function answer(
     if (bound !== new URL(a.ai.endpoint).origin)
       throw Error("Повторно подключите ключ для этого адреса");
   }
-  if (!token && a.ai.provider !== "ollama") throw Error("Введите ключ ИИ");
+  if (!token && a.ai.provider !== "ollama" && a.ai.provider !== "openai-compatible") throw Error("Введите ключ ИИ");
   const day = new Date().toISOString().slice(0, 10);
   const k = key(a.id, day);
   const context = JSON.stringify({
@@ -161,7 +161,7 @@ export async function answer(
   });
   const result = await request<{ choices: { message: { content: string } }[] }>(
     endpoint(a.ai.endpoint).toString(),
-    token || "ollama",
+    token || (a.ai.provider === "ollama" ? "ollama" : ""),
     "Bearer",
     {
       method: "POST",

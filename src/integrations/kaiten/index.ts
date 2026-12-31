@@ -14,6 +14,8 @@ interface RawCard {
   asap?: boolean;
   responsible_id?: number | null;
   owner_id?: number;
+  requester_id?: number | null;
+  requester?: { id: number } | null;
   members?: { id: number; type: number }[];
   board?: { spaces?: { id: number; primary_path?: boolean }[] };
 }
@@ -32,6 +34,7 @@ const normalize = (a: Account, c: RawCard, spaceId?: number): Card => ({
   blocked: !!c.blocked,
   priority: c.asap ? 1 : 0,
   ownerId: c.owner_id,
+  requesterId: c.requester_id ?? c.requester?.id ?? null,
   responsibleId:
     c.members?.find((member) => member.type === 2)?.id ??
     c.responsible_id ??

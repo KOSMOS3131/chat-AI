@@ -3,12 +3,63 @@ import { afterEach, describe, expect, it } from "vitest";
 import { db, removeAccount } from "../src/database";
 import { newAccount } from "../src/types";
 import { tick } from "../src/monitoring/sync";
+import { runPlannerBots } from "../src/planner/bots";
 
 afterEach(async () => {
   for (const table of db.tables) await table.clear();
 });
 
 describe("Kaiten planner", () => {
+  it("notifies about due tasks and overlapping plans only once", async () => {
+    const account = newAccount("planner-bots");
+    account.profile.timezone = "Europe/Moscow";
+    await db.accounts.add(account);
+    const now = new Date("2026-12-31T12:00:00+03:00").getTime();
+    const makeTask = (id: string, patch: Record<string, unknown> = {}) => ({
+      key: `${account.id}:${id}`,
+      accountId: account.id,
+      id,
+      title: id,
+      description: "",
+      due: "",
+      boardId: 0,
+      columnId: 0,
+      state: "draft" as const,
+      updatedAt: now,
+      ...patch,
+    });
+    await db.plannerTasks.bulkAdd([
+      makeTask("due-soon", { due: "2027-01-01" }),
+      makeTask("overdue", { due: "2026-12-30" }),
+      makeTask("first", {
+        plannedStartAt: now + 60 * 60_000,
+        estimatedMinutes: 60,
+      }),
+      makeTask("second", {
+        plannedStartAt: now + 75 * 60_000,
+        estimatedMinutes: 30,
+      }),
+    ]);
+
+    await runPlannerBots(account, now);
+    await runPlannerBots(account, now);
+
+    const notices = await db.notifications
+      .where("accountId")
+      .equals(account.id)
+      .toArray();
+    expect(notices).toHaveLength(3);
+    expect(notices.map((notice) => notice.title).join(" ")).toContain(
+      "срок приближается",
+    );
+    expect(notices.map((notice) => notice.title).join(" ")).toContain(
+      "срок просрочен",
+    );
+    expect(notices.map((notice) => notice.title).join(" ")).toContain(
+      "Конфликт расписания",
+    );
+  });
+
   it("stores manual and timer time entries against a planner task", async () => {
     const account = newAccount("time-tracking");
     await db.accounts.add(account);

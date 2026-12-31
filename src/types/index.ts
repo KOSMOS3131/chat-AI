@@ -98,6 +98,7 @@ export interface Card {
   blocked: boolean;
   priority: number;
   ownerId?: number;
+  requesterId?: number | null;
   responsibleId?: number | null;
   participantIds?: number[];
   spaceId?: number;
@@ -126,13 +127,20 @@ export interface PlannerTask {
   updatedAt: number;
 }
 export type PlannerBotId =
-  "day-start" | "task-switch" | "overrun" | "day-summary" | "work-sync";
+  | "day-start"
+  | "task-switch"
+  | "overrun"
+  | "day-summary"
+  | "work-sync"
+  | "deadlines"
+  | "schedule-conflicts";
 export interface PlannerBotSettings {
   key: string;
   accountId: string;
   enabled: Record<PlannerBotId, boolean>;
   switchLeadMinutes: number;
   overrunPercent: number;
+  deadlineLeadDays?: number;
   updatedAt: number;
 }
 export interface PlannerBotRun {

@@ -101,7 +101,11 @@ async function pushTimeEntry(
   }
 }
 
-export async function syncPlannerTime(account: Account, token: string) {
+export async function syncPlannerTime(
+  account: Account,
+  token: string,
+  pushLocalEntries = true,
+) {
   const tasks = await db.plannerTasks
     .where("accountId")
     .equals(account.id)
@@ -113,9 +117,11 @@ export async function syncPlannerTime(account: Account, token: string) {
   for (const task of tasks) {
     const cardId = cardIdFor(task);
     if (!cardId) continue;
-    for (const entry of entries.filter((item) => item.taskKey === task.key)) {
-      if (entry.source !== "kaiten")
-        await pushTimeEntry(account, token, task, entry);
+    if (pushLocalEntries) {
+      for (const entry of entries.filter((item) => item.taskKey === task.key)) {
+        if (entry.source !== "kaiten")
+          await pushTimeEntry(account, token, task, entry);
+      }
     }
     try {
       const remote = await kaiten.timeLogs(account, token, cardId);
@@ -263,6 +269,7 @@ async function endRunningTimer(
   accountId: string,
   taskKey: string,
   now: number,
+  syncToKaiten = true,
 ) {
   const running = await db.plannerTimeEntries
     .where("taskKey")
@@ -273,7 +280,7 @@ async function endRunningTimer(
   await db.plannerTimeEntries.update(running.key, { endedAt: now });
   const auth = await credentials(accountId);
   const task = await db.plannerTasks.get(taskKey);
-  if (auth && task)
+  if (syncToKaiten && auth && task)
     await pushTimeEntry(auth.account, auth.token, task, {
       ...running,
       endedAt: now,
@@ -285,13 +292,17 @@ export async function startPlannerTimer(
   accountId: string,
   taskKey: string,
   now = Date.now(),
-  options: { movePreviousCardBack?: boolean } = {},
+  options: {
+    movePreviousCardBack?: boolean;
+    updateKaitenCard?: boolean;
+    syncToKaiten?: boolean;
+  } = {},
 ) {
   const task = await db.plannerTasks.get(taskKey);
   if (!task) throw new Error("Задача планировщика не найдена");
   const auth = await credentials(accountId);
   const cardId = cardIdFor(task);
-  if (auth && cardId) {
+  if (auth && cardId && options.updateKaitenCard !== false) {
     const cardKey = key(accountId, cardId);
     const card =
       (await db.cards.get(cardKey)) ||
@@ -312,9 +323,10 @@ export async function startPlannerTimer(
       task.columnId = moved.columnId;
       task.lastKaitenState = moved.state;
     } else if (card && !task.workReturnColumnId) {
-      const returnColumnId = task.columnId !== card.columnId
-        ? task.columnId
-        : returnColumn(board, card.columnId);
+      const returnColumnId =
+        task.columnId !== card.columnId
+          ? task.columnId
+          : returnColumn(board, card.columnId);
       task.columnId = card.columnId;
       task.lastKaitenState = card.state;
       task.workReturnColumnId = returnColumnId;
@@ -331,6 +343,7 @@ export async function startPlannerTimer(
       await stopPlannerTimer(accountId, entry.taskKey, {
         now,
         moveCardBack: options.movePreviousCardBack !== false,
+        syncToKaiten: options.syncToKaiten,
       });
   }
   if (!running.some((entry) => entry.taskKey === taskKey)) {
@@ -350,10 +363,19 @@ export async function startPlannerTimer(
 export async function stopPlannerTimer(
   accountId: string,
   taskKey: string,
-  options: { now?: number; moveCardBack?: boolean } = {},
+  options: {
+    now?: number;
+    moveCardBack?: boolean;
+    syncToKaiten?: boolean;
+  } = {},
 ) {
   const now = options.now ?? Date.now();
-  const ended = await endRunningTimer(accountId, taskKey, now);
+  const ended = await endRunningTimer(
+    accountId,
+    taskKey,
+    now,
+    options.syncToKaiten,
+  );
   const task = await db.plannerTasks.get(taskKey);
   if (!task || !options.moveCardBack || !task.workReturnColumnId)
     return !!ended;
@@ -459,6 +481,8 @@ export async function syncWorkStatus(
       try {
         await startPlannerTimer(account.id, task.key, Date.now(), {
           movePreviousCardBack: false,
+          updateKaitenCard: false,
+          syncToKaiten: false,
         });
         task.lastKaitenState = card.state;
         await db.plannerTasks.update(task.key, { lastKaitenState: card.state });
@@ -507,7 +531,10 @@ export async function syncWorkStatus(
       }
     } else if (priorState === 2 && card.state !== 2) {
       const stopped = autoStartStop
-        ? await stopPlannerTimer(account.id, task.key, { moveCardBack: false })
+        ? await stopPlannerTimer(account.id, task.key, {
+            moveCardBack: false,
+            syncToKaiten: false,
+          })
         : false;
       task.columnId = card.columnId;
       delete task.workReturnColumnId;
@@ -549,5 +576,5 @@ export async function syncWorkStatus(
       await db.plannerTasks.put(task);
     }
   }
-  await syncPlannerTime(account, token);
+  await syncPlannerTime(account, token, false);
 }
