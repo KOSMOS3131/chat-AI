@@ -1,3 +1,8 @@
+# 0.1.73
+
+- Add a separate Kaiten view for cards where the current user is the requester.
+- Keep requester cards out of the general Kaiten card list.
+
 # 0.1.71
 
 - Restore AI usage tracking after the database migration so AI improvements can run.

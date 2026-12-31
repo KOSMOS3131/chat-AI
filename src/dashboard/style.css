@@ -449,6 +449,21 @@ header {
   gap: 10px;
   border-bottom: 1px solid var(--line);
 }
+.kaiten-card-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 12px 19px;
+  border-bottom: 1px solid var(--line);
+}
+.kaiten-card-tabs button {
+  background: transparent;
+  color: var(--muted);
+}
+.kaiten-card-tabs button.active {
+  background: var(--soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
 .text-button {
   border: 0;
   background: transparent;

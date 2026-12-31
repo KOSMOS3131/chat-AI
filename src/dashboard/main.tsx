@@ -82,6 +82,7 @@ const plannerTaskTitle = (task: PlannerTask) => {
 
 function App() {
   const [page, setPage] = useState<Page>("home");
+  const [kaitenCardView, setKaitenCardView] = useState<"assigned" | "requester">("assigned");
   useEffect(() => {
     document.documentElement.dataset.theme =
       localStorage.getItem("theme") || "light";
@@ -729,6 +730,14 @@ function App() {
     (card) =>
       !account?.boardIds.length || account.boardIds.includes(card.boardId),
   );
+  const isMyRequest = (card: Card) =>
+    !!account?.profile.kaitenId &&
+    card.requesterId != null &&
+    String(card.requesterId) === account.profile.kaitenId;
+  const applicantCards = visibleCards.filter(isMyRequest);
+  const kaitenListCards = visibleCards.filter((card) =>
+    kaitenCardView === "requester" ? isMyRequest(card) : !isMyRequest(card),
+  );
   const overdueCards = visibleCards.filter(
     (card) => !card.done && !!card.due && Date.parse(card.due) < Date.now(),
   );
@@ -937,7 +946,7 @@ function App() {
                   <h2>Мои карточки Kaiten</h2>
                   <p>
                     {account?.kaiten
-                      ? `${visibleCards.length} карточек · ${boards.length} досок`
+                      ? `${kaitenCardView === "requester" ? applicantCards.length : visibleCards.length - applicantCards.length} карточек · ${boards.length} досок`
                       : "Сначала подключите Kaiten в настройках"}
                   </p>
                 </div>
@@ -949,7 +958,27 @@ function App() {
                   <RefreshCw size={14} /> {busy ? "Обновляю…" : "Обновить"}
                 </button>
               </div>
-              {visibleCards
+              <div className="kaiten-card-tabs" role="tablist" aria-label="Карточки Kaiten">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={kaitenCardView === "assigned"}
+                  className={kaitenCardView === "assigned" ? "active" : ""}
+                  onClick={() => setKaitenCardView("assigned")}
+                >
+                  Общий список
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={kaitenCardView === "requester"}
+                  className={kaitenCardView === "requester" ? "active" : ""}
+                  onClick={() => setKaitenCardView("requester")}
+                >
+                  Я заявитель ({applicantCards.length})
+                </button>
+              </div>
+              {kaitenListCards
                 .filter((card) => !card.done)
                 .map((card) => (
                   <div className="task kaiten-task" key={card.key}>
@@ -1022,10 +1051,11 @@ function App() {
                     </button>
                   </div>
                 ))}
-              {visibleCards.filter((card) => !card.done).length === 0 && (
+              {kaitenListCards.filter((card) => !card.done).length === 0 && (
                 <div className="empty">
-                  Нет активных карточек. Проверьте подключение и обновите
-                  данные.
+                  {kaitenCardView === "requester"
+                    ? "Нет активных заявок, где вы указаны заявителем."
+                    : "Нет активных карточек. Проверьте подключение и обновите данные."}
                 </div>
               )}
             </section>
