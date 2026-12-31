@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Clock3,
   ExternalLink,
+  FileText,
   House,
   ListTodo,
   Plus,
@@ -212,6 +213,11 @@ function App() {
   const [columnId, setColumnId] = useState(0);
   const [boardDefaultsForAccount, setBoardDefaultsForAccount] = useState("");
   const [editingKey, setEditingKey] = useState("");
+  const [reportTask, setReportTask] = useState<PlannerTask | null>(null);
+  const [reportRequest, setReportRequest] = useState("");
+  const [reportWork, setReportWork] = useState("");
+  const [reportIssues, setReportIssues] = useState("");
+  const [reportResult, setReportResult] = useState("");
   const [selectedDay, setSelectedDay] = useState("");
   const [plannerView, setPlannerView] = useState<"active" | "completed">("active");
   const desktopUpdate = useDesktopUpdates(busy);
@@ -332,6 +338,37 @@ function App() {
     setBoardId(0);
     setColumnId(0);
     setEditingKey("");
+  }
+  const reportText = [
+    "Отчёт о выполненной работе",
+    `Задача: ${reportTask?.title || ""}`,
+    `Запрос / причина обращения: ${reportRequest.trim()}`,
+    `Выполнено: ${reportWork.trim()}`,
+    `Проблемы: ${reportIssues.trim()}`,
+    `Результат: ${reportResult.trim()}`,
+  ].join("\n\n");
+  async function sendTaskReport(event: React.FormEvent) {
+    event.preventDefault();
+    if (!account || !reportTask || !reportRequest.trim() || !reportWork.trim() || !reportIssues.trim() || !reportResult.trim()) return;
+    const cardId = reportTask.createdCardId || reportTask.kaitenCardId;
+    if (!account.kaiten || !cardId) return;
+    if (!(await confirmAction(`Отправить отчёт по задаче «${reportTask.title}» в Kaiten одним комментарием?`))) return;
+    setBusy(true);
+    try {
+      const auth = await secret(id, "kaiten");
+      if (!auth) throw new Error("Подключите Kaiten повторно в настройках.");
+      await kaiten.addComment(account, auth, cardId, reportText);
+      setReportTask(null);
+      setReportRequest("");
+      setReportWork("");
+      setReportIssues("");
+      setReportResult("");
+      setStatus(`Отчёт отправлен в Kaiten, задача #${cardId}.`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Не удалось отправить отчёт в Kaiten.");
+    } finally {
+      setBusy(false);
+    }
   }
   async function saveTask(event: React.FormEvent, createInKaiten: boolean) {
     event.preventDefault();
@@ -1181,6 +1218,21 @@ function App() {
                             taskKey={task.key}
                           />
                         </div>
+                        {kaitenCardId && account?.kaiten && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              setReportTask(task);
+                              setReportRequest("");
+                              setReportWork("");
+                              setReportIssues("");
+                              setReportResult("");
+                            }}
+                          >
+                            <FileText size={14} /> Отчёт
+                          </button>
+                        )}
                         <button disabled={busy} onClick={() => editTask(task)}>
                           Изменить
                         </button>
@@ -1203,6 +1255,42 @@ function App() {
                 )}
               </section>
             </div>
+            {reportTask && (
+              <div className="planner-modal-backdrop" onMouseDown={(event) => {
+                if (event.target === event.currentTarget && !busy) setReportTask(null);
+              }}>
+                <form className="panel form planner-form planner-report-modal" onSubmit={(event) => void sendTaskReport(event)}>
+                  <h2>Отчёт по задаче</h2>
+                  <p className="planner-report-task-title">{reportTask.title}</p>
+                  <label>
+                    Причина обращения / что требовалось решить
+                    <textarea required rows={2} maxLength={5000} value={reportRequest} onChange={(event) => setReportRequest(event.target.value)} placeholder="Опишите запрос и ожидаемый результат" />
+                  </label>
+                  <label>
+                    Что сделано
+                    <textarea required rows={3} maxLength={10000} value={reportWork} onChange={(event) => setReportWork(event.target.value)} placeholder="Перечислите выполненные действия" />
+                  </label>
+                  <label>
+                    Какие проблемы были
+                    <textarea required rows={2} maxLength={5000} value={reportIssues} onChange={(event) => setReportIssues(event.target.value)} placeholder="Если проблем не было, укажите: Не выявлено" />
+                  </label>
+                  <label>
+                    Что удалось сделать / итоговый результат
+                    <textarea required rows={2} maxLength={5000} value={reportResult} onChange={(event) => setReportResult(event.target.value)} placeholder="Опишите результат и текущее состояние" />
+                  </label>
+                  <div className="planner-report-preview">
+                    <strong>Предпросмотр комментария</strong>
+                    <pre>{reportText}</pre>
+                  </div>
+                  <div className="planner-form-actions">
+                    <button className="primary" type="submit" disabled={busy || !reportRequest.trim() || !reportWork.trim() || !reportIssues.trim() || !reportResult.trim()}>
+                      <FileText size={15} /> {busy ? "Отправляю…" : "Отправить отчёт в Kaiten"}
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => setReportTask(null)}>Отмена</button>
+                  </div>
+                </form>
+              </div>
+            )}
             </>
           )}
           {page === "settings" && (

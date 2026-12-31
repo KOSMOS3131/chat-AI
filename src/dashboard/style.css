@@ -958,7 +958,8 @@ header {
 .planner-modal-backdrop {
   display: contents;
 }
-.planner-modal-backdrop:has(.planner-edit-modal) {
+.planner-modal-backdrop:has(.planner-edit-modal),
+.planner-modal-backdrop:has(.planner-report-modal) {
   display: flex;
   position: fixed;
   inset: 0;
@@ -976,6 +977,35 @@ header {
   overflow: auto;
   margin: 0;
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.48);
+}
+.planner-form.planner-report-modal {
+  position: relative;
+  width: min(100%, 620px);
+  max-height: min(92vh, 860px);
+  overflow: auto;
+  margin: 0;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.48);
+}
+.planner-report-task-title {
+  margin: -4px 0 12px;
+  color: var(--muted);
+}
+.planner-report-preview {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+}
+.planner-report-preview pre {
+  margin: 0;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .planner-fields {
   display: grid;

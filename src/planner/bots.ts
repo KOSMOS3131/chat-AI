@@ -46,6 +46,11 @@ export async function runPlannerBots(account: Account, now = Date.now()) {
     .first();
 
   if (settings.enabled["day-start"]) {
+    let activeTimers = await db.plannerTimeEntries
+      .where("accountId")
+      .equals(account.id)
+      .filter((entry) => entry.source === "timer" && !entry.endedAt)
+      .toArray();
     for (const task of tasks) {
       const start = task.plannedStartAt;
       if (
@@ -53,21 +58,30 @@ export async function runPlannerBots(account: Account, now = Date.now()) {
         !start ||
         localDay(start) !== localDay(now) ||
         now < start ||
-        now - start > 5 * 60_000
+        now - start > 8 * 60 * 60_000
       )
         continue;
-      const active = await db.plannerTimeEntries
-        .where("accountId")
-        .equals(account.id)
-        .filter((entry) => entry.source === "timer" && !entry.endedAt)
-        .toArray();
-      if (active.some((entry) => entry.taskKey === task.key)) continue;
+      if (activeTimers.some((entry) => entry.taskKey === task.key)) continue;
       let message: string;
-      try {
-        await startPlannerTimer(account.id, task.key, now);
-        message = `Бот запустил таймер: ${task.title}`;
-      } catch (error) {
-        message = `Не запустил «${task.title}»: ${error instanceof Error ? error.message : "ошибка"}`;
+      if (now - start > 5 * 60_000) {
+        message = `Пропущено время старта «${task.title}». Проверьте задачу и запустите таймер вручную, если ещё работаете над ней.`;
+      } else if (activeTimers.length > 0) {
+        const currentTask = tasks.find(
+          (item) => item.key === activeTimers[0].taskKey,
+        );
+        message = `Не запустил «${task.title}»: уже идёт таймер${currentTask ? ` задачи «${currentTask.title}»` : " другой задачи"}. Остановите его или переключите задачу вручную.`;
+      } else {
+        try {
+          await startPlannerTimer(account.id, task.key, now);
+          message = `Бот запустил таймер: ${task.title}`;
+          activeTimers = await db.plannerTimeEntries
+            .where("accountId")
+            .equals(account.id)
+            .filter((entry) => entry.source === "timer" && !entry.endedAt)
+            .toArray();
+        } catch (error) {
+          message = `Не запустил «${task.title}»: ${error instanceof Error ? error.message : "ошибка"}`;
+        }
       }
       if (
         await once(account.id, "day-start", String(start), message, task.key)
