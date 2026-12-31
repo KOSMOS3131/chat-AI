@@ -266,6 +266,11 @@ export async function updateCard(
       body: JSON.stringify(patch),
     }),
   );
+  if (patch.column_id !== undefined && c.columnId !== patch.column_id) {
+    throw new Error(
+      `Kaiten не подтвердил перенос карточки #${id} в выбранную колонку. Проверьте карточку в Kaiten и повторите попытку.`,
+    );
+  }
   return c;
 }
 export async function comments(a: Account, t: string, id: number) {

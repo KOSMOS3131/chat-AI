@@ -364,9 +364,14 @@ function App() {
       old.boardId !== task.boardId ||
       old.columnId !== task.columnId
     );
+    const kaitenColumnChanged = !!old && old.columnId !== task.columnId;
     const syncKaiten = old && linkedCardId && account.kaiten && kaitenFieldsChanged
       ? await confirmAction(`Отправить изменения задачи «${task.title}» в Kaiten?`)
       : false;
+    if (kaitenColumnChanged && linkedCardId && account.kaiten && !syncKaiten) {
+      setStatus("Перенос связанной карточки отменён: изменение колонки не сохранено в планировщике.");
+      return;
+    }
     if (old && linkedCardId && account.kaiten && syncKaiten) {
       try {
         const auth = await secret(id, "kaiten");
