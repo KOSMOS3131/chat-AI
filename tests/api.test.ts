@@ -85,6 +85,36 @@ describe("Kaiten API", () => {
     );
   });
 
+  it("includes active cards owned by the current Kaiten user", async () => {
+    const account = {
+      ...newAccount("fixture"),
+      kaiten: "https://test.kaiten.ru",
+      profile: { ...newAccount("fixture").profile, kaitenId: "7" },
+    };
+    const mock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      return response(
+        url.searchParams.has("owner_ids")
+          ? [{
+              id: 21,
+              title: "Owned task",
+              board_id: 3,
+              column_id: 4,
+              state: 1,
+              owner_id: 7,
+            }]
+          : [],
+      );
+    });
+    vi.stubGlobal("fetch", mock);
+
+    const cards = await kaiten.myActiveCards(account, "token", "7");
+
+    expect(cards.map((card) => card.id)).toEqual([21]);
+    expect(kaiten.isMyTask(account, cards[0])).toBe(true);
+    expect(mock).toHaveBeenCalledTimes(3);
+  });
+
   it("creates a planner card on the chosen board and column", async () => {
     const account = {
       ...newAccount("fixture"),

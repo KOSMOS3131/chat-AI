@@ -1416,6 +1416,26 @@ function App() {
                     }
                   />
                 </label>
+                {account?.kaiten && (
+                  <label>
+                    ID пользователя Kaiten
+                    <input
+                      inputMode="numeric"
+                      value={account.profile.kaitenId}
+                      onChange={(event) =>
+                        void db.accounts.update(id, {
+                          profile: {
+                            ...account.profile,
+                            kaitenId: event.target.value.replace(/\D/g, ""),
+                          },
+                        })
+                      }
+                    />
+                    <small className="muted">
+                      ID из API-токена. По нему загружаются ваши карточки.
+                    </small>
+                  </label>
+                )}
                 <p className="muted">
                   Данные планировщика и хронометраж хранятся локально на этом
                   устройстве.

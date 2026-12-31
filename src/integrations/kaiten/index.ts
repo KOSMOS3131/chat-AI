@@ -56,9 +56,12 @@ export function isMyTask(a: Account, card: Card, role: TaskRole = "any") {
       String(card.responsibleId) === userId);
   const participant =
     !!userId && !!card.participantIds?.some((id) => String(id) === userId);
+  const owner =
+    !!userId && card.ownerId != null && String(card.ownerId) === userId;
   return (
     (role !== "participant" && responsible) ||
-    (role !== "responsible" && participant)
+    (role !== "responsible" && participant) ||
+    (role === "any" && owner)
   );
 }
 export function cardUrl(a: Account, card: Card, board?: Board) {
@@ -176,7 +179,7 @@ async function myCardsInStates(
   if (!/^\d+$/.test(userId)) return [];
   const result = new Map<number, Card>();
   await Promise.all(
-    ["responsible_ids", "member_ids"].map(async (filter) => {
+    ["responsible_ids", "member_ids", "owner_ids"].map(async (filter) => {
       for (let offset = 0; ; offset += 100) {
         const page = await request<RawCard[]>(
           base(a) +
@@ -206,6 +209,9 @@ async function myCardsInStates(
           if (filter === "responsible_ids" && card.responsibleId == null) {
             card.responsibleId = Number(userId);
           }
+          if (filter === "owner_ids" && card.ownerId == null) {
+            card.ownerId = Number(userId);
+          }
           const responsible =
             a.demo ||
             (!!userId &&
@@ -214,7 +220,9 @@ async function myCardsInStates(
           const participant =
             !!userId &&
             !!card.participantIds?.some((id) => String(id) === userId);
-          if (responsible || participant) result.set(card.id, card);
+          const owner =
+            !!userId && card.ownerId != null && String(card.ownerId) === userId;
+          if (responsible || participant || owner) result.set(card.id, card);
         }
         if (page.length < 100) break;
       }

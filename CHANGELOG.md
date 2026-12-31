@@ -1,3 +1,8 @@
+# 0.1.68
+
+- Include active Kaiten cards where the current user is the owner, in addition to responsible and participant cards.
+- Show and allow editing the Kaiten user ID used to find personal cards in settings.
+
 # 0.1.64
 
 - Added planner bots for scheduled timer starts, task-switch reminders, overruns, and daily summaries.
