@@ -56,6 +56,14 @@ import { startPlannerTimer, stopPlannerTimer } from "../planner/kaiten-sync";
 import "./style.css";
 
 type Page = "home" | "kaiten" | "planner" | "reports" | "settings";
+interface ActiveWorkday {
+  date: string;
+  taskKeys: string[];
+  currentIndex: number;
+  taskStartedAt: number;
+  snoozedUntil?: number;
+  endSnoozedUntil?: number;
+}
 const pages: [Page, string, typeof House][] = [
   ["home", "Главная", House],
   ["kaiten", "Kaiten", ListTodo],
@@ -65,6 +73,15 @@ const pages: [Page, string, typeof House][] = [
 ];
 const dayKey = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+const dateInTimezone = (time: number, timezone: string) => {
+  try {
+    return new Date(
+      new Date(time).toLocaleString("en-US", { timeZone: timezone || undefined }),
+    );
+  } catch {
+    return new Date(time);
+  }
+};
 const toDateTimeLocal = (stamp: number) => {
   const date = new Date(stamp);
   return `${dayKey(date)}T${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
@@ -167,8 +184,7 @@ function App() {
           : Promise.resolve([] as Card[]),
       [id],
     ) || [];
-  const tasks =
-    useLiveQuery(
+  const taskQuery = useLiveQuery(
       () =>
         id
           ? db.plannerTasks
@@ -178,7 +194,8 @@ function App() {
               .then((items) => items.reverse())
           : Promise.resolve([] as PlannerTask[]),
       [id],
-    ) || [];
+    );
+  const tasks = taskQuery || [];
   const timeEntries =
     useLiveQuery(
       () =>
@@ -287,6 +304,7 @@ function App() {
   const [aiEndpointDraft, setAiEndpointDraft] = useState("https://llm-ai.inventive.ru/v1/chat/completions");
   const [aiModelDraft, setAiModelDraft] = useState("local-llm-low");
   const [aiTokenDraft, setAiTokenDraft] = useState("");
+  const [aiTokenSaved, setAiTokenSaved] = useState(false);
   const [selectedDay, setSelectedDay] = useState("");
   const [homeCreateOpen, setHomeCreateOpen] = useState(false);
   const [homeCreateStep, setHomeCreateStep] = useState<"form" | "confirm">("form");
@@ -326,11 +344,20 @@ function App() {
       .finally(() => setAutostartReady(true));
   }, []);
   const [plannerView, setPlannerView] = useState<"active" | "completed">("active");
+  const [workdayStartDate, setWorkdayStartDate] = useState("");
+  const [workdayDeferredDate, setWorkdayDeferredDate] = useState("");
+  const [workdayCandidateKeys, setWorkdayCandidateKeys] = useState<string[]>([]);
+  const [workdayTaskKeys, setWorkdayTaskKeys] = useState<string[]>([]);
+  const [workdayStartBusy, setWorkdayStartBusy] = useState(false);
+  const [activeWorkday, setActiveWorkday] = useState<ActiveWorkday | null>(null);
+  const [workdayCarryKeys, setWorkdayCarryKeys] = useState<string[]>([]);
   const desktopUpdate = useDesktopUpdates(busy);
   useEffect(() => {
     setAiEndpointDraft(account?.ai.endpoint || "https://llm-ai.inventive.ru/v1/chat/completions");
     setAiModelDraft(account?.ai.model || "local-llm-low");
     setAiTokenDraft("");
+    setAiTokenSaved(false);
+    if (account?.id) void secret(account.id, "ai").then((value) => setAiTokenSaved(!!value));
   }, [account?.id]);
   useEffect(() => {
     if (!id || !boards.length || boardDefaultsForAccount === id) return;
@@ -469,8 +496,10 @@ function App() {
     setStatus("");
     try {
       await grant(url);
-      if (aiTokenDraft.trim()) await setSecret(account.id, "ai", aiTokenDraft.trim());
-      else await clearServiceSecret(account.id, "ai");
+      if (aiTokenDraft.trim()) {
+        await setSecret(account.id, "ai", aiTokenDraft.trim());
+        setAiTokenSaved(true);
+      }
       await platformStorage.session.set({ ["ai-origin:" + account.id]: new URL(url).origin });
       await db.accounts.update(account.id, {
         ai: { ...account.ai, provider: "openai-compatible", endpoint: url, model, consent: true },
@@ -944,6 +973,116 @@ function App() {
     (task) => !task.excludedFromPlanner && !taskIsRequestedByMe(task),
   );
   const activeTasks = plannerTasks.filter((task) => !task.completedAt);
+  const accountLocalNow = dateInTimezone(now, account?.profile.timezone || "");
+  const accountLocalDate = account ? dayKey(accountLocalNow) : "";
+  const accountLocalTime = `${String(accountLocalNow.getHours()).padStart(2, "0")}:${String(accountLocalNow.getMinutes()).padStart(2, "0")}`;
+  useEffect(() => {
+    if (!account || !accountLocalDate || !taskQuery) {
+      setActiveWorkday(null);
+      return;
+    }
+    try {
+      const activeDate =
+        localStorage.getItem(`planner-active-workday:${account.id}`) || accountLocalDate;
+      const saved = localStorage.getItem(
+        `planner-workday-plan:${account.id}:${activeDate}`,
+      );
+      const plan = saved ? (JSON.parse(saved) as ActiveWorkday) : null;
+      setActiveWorkday(plan || null);
+      if (plan) setWorkdayStartDate("");
+      setWorkdayCarryKeys(
+        plan
+          ? plan.taskKeys.filter((taskKey) => !tasks.find((task) => task.key === taskKey)?.completedAt)
+          : [],
+      );
+    } catch {
+      setActiveWorkday(null);
+    }
+  }, [account?.id, accountLocalDate, taskQuery]);
+  useEffect(() => {
+    if (!account || !taskQuery || workdayStartDate || activeWorkday) return;
+    const [start] = account.profile.schedule.match(/\d{2}:\d{2}/g) || [];
+    if (!start) return;
+    const local = accountLocalNow;
+    const date = `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, "0")}-${String(local.getDate()).padStart(2, "0")}`;
+    const weekday = local.getDay() || 7;
+    const workdays = account.profile.workdays ?? [1, 2, 3, 4, 5];
+    const currentTime = `${String(local.getHours()).padStart(2, "0")}:${String(local.getMinutes()).padStart(2, "0")}`;
+    const promptKey = `planner-workday-prompt:${account.id}:${date}`;
+    if (
+      currentTime < start ||
+      !workdays.includes(weekday) ||
+      workdayDeferredDate === date ||
+      localStorage.getItem(promptKey) === "started"
+    )
+      return;
+    const todayTasks = tasks
+      .filter((task) => !task.completedAt && !task.excludedFromPlanner)
+      .filter((task) => {
+        const plannedDate = task.plannedStartAt
+          ? dayKey(dateInTimezone(task.plannedStartAt, account.profile.timezone))
+          : "";
+        return plannedDate === date || task.due === date;
+      })
+      .sort((a, b) => (a.plannedStartAt || 0) - (b.plannedStartAt || 0));
+    setWorkdayCandidateKeys(
+      tasks.filter((task) => !task.completedAt && !task.excludedFromPlanner).map((task) => task.key),
+    );
+    setWorkdayTaskKeys(todayTasks.map((task) => task.key));
+    setWorkdayStartDate(date);
+  }, [account?.id, account?.profile.schedule, account?.profile.timezone, account?.profile.workdays, tasks, taskQuery, now, workdayStartDate, workdayDeferredDate, activeWorkday]);
+  const nextWorkdayTaskIndex = activeWorkday
+    ? activeWorkday.taskKeys.findIndex(
+        (taskKey, index) =>
+          index > activeWorkday.currentIndex &&
+          !tasks.find((task) => task.key === taskKey)?.completedAt,
+      )
+    : -1;
+  const nextWorkdayTask =
+    nextWorkdayTaskIndex >= 0
+      ? tasks.find((task) => task.key === activeWorkday?.taskKeys[nextWorkdayTaskIndex])
+      : undefined;
+  const currentWorkdayTask = activeWorkday
+    ? tasks.find((task) => task.key === activeWorkday.taskKeys[activeWorkday.currentIndex])
+    : undefined;
+  const transitionDueAt = nextWorkdayTask
+    ? (nextWorkdayTask.plannedStartAt ||
+        activeWorkday!.taskStartedAt +
+          (currentWorkdayTask?.estimatedMinutes || 45) * 60_000) -
+      5 * 60_000
+    : Number.POSITIVE_INFINITY;
+  const transitionPromptOpen = Boolean(
+    activeWorkday &&
+      nextWorkdayTask &&
+      now >= transitionDueAt &&
+      now >= (activeWorkday.snoozedUntil || 0),
+  );
+  const scheduleTimes = account?.profile.schedule.match(/\d{2}:\d{2}/g) || [];
+  const workdayEndTime = scheduleTimes[1];
+  const endPromptOpen = Boolean(
+    activeWorkday &&
+      workdayEndTime &&
+      (activeWorkday.date !== accountLocalDate || accountLocalTime >= workdayEndTime) &&
+      now >= (activeWorkday.endSnoozedUntil || 0),
+  );
+  const workdayTrackedMs = activeWorkday
+    ? timeEntries
+        .filter(
+          (entry) =>
+            activeWorkday.taskKeys.includes(entry.taskKey) &&
+            dayKey(dateInTimezone(entry.startedAt, account?.profile.timezone || "")) === activeWorkday.date,
+        )
+        .reduce((total, entry) => {
+          const end = entry.endedAt || now;
+          const duration = entry.source === "manual" || entry.source === "kaiten"
+            ? entry.durationMs || Math.max(0, end - entry.startedAt)
+            : Math.max(0, end - entry.startedAt);
+          return total + duration;
+        }, 0)
+    : 0;
+  const workdayCompletedCount = activeWorkday
+    ? activeWorkday.taskKeys.filter((taskKey) => tasks.find((task) => task.key === taskKey)?.completedAt).length
+    : 0;
   const visibleCards = cards.filter(
     (card) =>
       !account?.boardIds.length || account.boardIds.includes(card.boardId),
@@ -1069,6 +1208,149 @@ function App() {
     } catch {
       setWeeklyReportCopied(false);
     }
+  }
+
+  function saveActiveWorkday(plan: ActiveWorkday) {
+    if (!account) return;
+    localStorage.setItem(`planner-active-workday:${account.id}`, plan.date);
+    localStorage.setItem(
+      `planner-workday-plan:${account.id}:${plan.date}`,
+      JSON.stringify(plan),
+    );
+    setActiveWorkday(plan);
+  }
+
+  function continueCurrentWorkdayTask() {
+    if (!activeWorkday) return;
+    saveActiveWorkday({
+      ...activeWorkday,
+      snoozedUntil: Date.now() + 15 * 60_000,
+    });
+  }
+
+  function continueWorkdayAfterSummary() {
+    if (!activeWorkday) return;
+    saveActiveWorkday({
+      ...activeWorkday,
+      endSnoozedUntil: Date.now() + 30 * 60_000,
+    });
+  }
+
+  function skipNextWorkdayTask() {
+    if (!activeWorkday || nextWorkdayTaskIndex < 0) return;
+    saveActiveWorkday({
+      ...activeWorkday,
+      taskKeys: activeWorkday.taskKeys.filter(
+        (_taskKey, index) => index !== nextWorkdayTaskIndex,
+      ),
+      snoozedUntil: undefined,
+    });
+  }
+
+  async function switchToNextWorkdayTask() {
+    if (!account || !activeWorkday || !nextWorkdayTask) return;
+    const switchedAt = Date.now();
+    try {
+      await startPlannerTimer(account.id, nextWorkdayTask.key, switchedAt, {
+        movePreviousCardBack: false,
+        updateKaitenCard: false,
+        syncToKaiten: false,
+      });
+      saveActiveWorkday({
+        ...activeWorkday,
+        currentIndex: nextWorkdayTaskIndex,
+        taskStartedAt: switchedAt,
+        snoozedUntil: undefined,
+      });
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Не удалось переключить задачу.");
+    }
+  }
+
+  async function finishWorkday() {
+    if (!account || !activeWorkday) return;
+    const tomorrow = new Date(`${accountLocalDate}T12:00:00`);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const tomorrowKey = dayKey(tomorrow);
+    try {
+      for (const taskKey of workdayCarryKeys) {
+        const task = tasks.find((item) => item.key === taskKey);
+        if (!task || task.completedAt) continue;
+        const patch: Partial<PlannerTask> = { due: tomorrowKey, updatedAt: Date.now() };
+        if (task.plannedStartAt) {
+          const planned = new Date(task.plannedStartAt);
+          planned.setDate(planned.getDate() + 1);
+          patch.plannedStartAt = planned.getTime();
+        }
+        await db.plannerTasks.update(task.key, patch);
+      }
+      const current = await db.plannerTimeEntries
+        .where("accountId")
+        .equals(account.id)
+        .filter((entry) => entry.source === "timer" && !entry.endedAt)
+        .first();
+      if (current)
+        await stopPlannerTimer(account.id, current.taskKey, {
+          now: Date.now(),
+          moveCardBack: false,
+          syncToKaiten: false,
+        });
+      localStorage.removeItem(`planner-workday-plan:${account.id}:${activeWorkday.date}`);
+      localStorage.removeItem(`planner-active-workday:${account.id}`);
+      setActiveWorkday(null);
+      setStatus("Рабочий день завершён. Таймер остановлен, выбранные задачи перенесены.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Не удалось завершить рабочий день.");
+    }
+  }
+
+  async function beginWorkday() {
+    if (!account || !workdayStartDate || !workdayTaskKeys.length) return;
+    const firstTask = tasks.find((task) => task.key === workdayTaskKeys[0]);
+    if (!firstTask) return;
+    setWorkdayStartBusy(true);
+    try {
+      const current = await db.plannerTimeEntries
+        .where("accountId")
+        .equals(account.id)
+        .filter((entry) => entry.source === "timer" && !entry.endedAt)
+        .first();
+      if (
+        current &&
+        current.taskKey !== firstTask.key &&
+        !(await confirmAction(
+          "Уже работает таймер другой задачи. Остановить его и запустить первую задачу рабочего дня?",
+        ))
+      )
+        return;
+      await startPlannerTimer(account.id, firstTask.key, Date.now(), {
+        movePreviousCardBack: false,
+        updateKaitenCard: false,
+        syncToKaiten: false,
+      });
+      localStorage.setItem(
+        `planner-workday-prompt:${account.id}:${workdayStartDate}`,
+        "started",
+      );
+      saveActiveWorkday({
+        date: workdayStartDate,
+        taskKeys: [...workdayTaskKeys],
+        currentIndex: 0,
+        taskStartedAt: Date.now(),
+      });
+      setWorkdayCarryKeys([...workdayTaskKeys]);
+      setWorkdayStartDate("");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Не удалось запустить рабочий день.");
+    } finally {
+      setWorkdayStartBusy(false);
+    }
+  }
+
+  function deferWorkdayStart() {
+    if (!account || !workdayStartDate) return;
+    setWorkdayDeferredDate(workdayStartDate);
+    setWorkdayStartDate("");
   }
 
   return (
@@ -2205,6 +2487,7 @@ function App() {
                   API-ключ (если требуется)
                   <input type="password" autoComplete="new-password" value={aiTokenDraft} onChange={(event) => setAiTokenDraft(event.target.value)} placeholder="Оставьте пустым, если ключ не нужен" />
                 </label>
+                {aiTokenSaved && <p className="connected-service"><span className="green-dot" /> API-ключ сохранён. Оставьте поле пустым, чтобы использовать его.</p>}
                 <button className="primary" disabled={busy || !aiEndpointDraft.trim() || !aiModelDraft.trim()} onClick={() => void connectAI()}>
                   Подключить модель
                 </button>
@@ -2222,6 +2505,38 @@ function App() {
                     }
                   />
                 </label>
+                <fieldset className="workday-settings">
+                  <legend>Рабочий день</legend>
+                  {(() => {
+                    const times = account?.profile.schedule.match(/\d{2}:\d{2}/g) || ["09:00", "18:00"];
+                    const workdays = account?.profile.workdays ?? [1, 2, 3, 4, 5];
+                    const labels = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+                    const saveSchedule = (next: [string, string]) => {
+                      if (!account) return;
+                      void db.accounts.update(id, {
+                        profile: { ...account.profile, schedule: `${next[0]}–${next[1]}` },
+                      });
+                    };
+                    return (
+                      <>
+                        <div className="workday-time-fields">
+                          <label>Начало<input type="time" value={times[0]} onChange={(event) => saveSchedule([event.target.value, times[1]])} /></label>
+                          <label>Окончание<input type="time" value={times[1]} onChange={(event) => saveSchedule([times[0], event.target.value])} /></label>
+                        </div>
+                        <div className="workday-days" aria-label="Рабочие дни">
+                          {labels.map((label, index) => {
+                            const day = index + 1;
+                            return <label key={day}><input type="checkbox" checked={workdays.includes(day)} onChange={(event) => {
+                              const next = event.target.checked ? [...workdays, day].sort() : workdays.filter((value) => value !== day);
+                              if (account) void db.accounts.update(id, { profile: { ...account.profile, workdays: next } });
+                            }} />{label}</label>;
+                          })}
+                        </div>
+                        <small className="muted">Время указано для часового пояса профиля: {account?.profile.timezone || "часовой пояс устройства"}.</small>
+                      </>
+                    );
+                  })()}
+                </fieldset>
                 {account?.kaiten && (
                   <label>
                     ID пользователя Kaiten
@@ -2292,7 +2607,81 @@ function App() {
               )}
             </div>
           )}
-          {overrunPromptOpen && runningTimer && runningTask && (
+          {workdayStartDate && account && (
+            <div className="workday-modal-backdrop">
+              <section className="workday-modal" role="dialog" aria-modal="true" aria-labelledby="workday-start-heading">
+                <span className="home-create-kicker">Планировщик</span>
+                <h2 id="workday-start-heading">Рабочий день начался</h2>
+                <p>Выберите задачи на сегодня. После старта сразу включится таймер первой выбранной задачи.</p>
+                <div className="workday-task-list">
+                  {workdayCandidateKeys.map((taskKey) => {
+                    const task = tasks.find((item) => item.key === taskKey);
+                    if (!task || task.completedAt || task.excludedFromPlanner) return null;
+                    const selectedIndex = workdayTaskKeys.indexOf(task.key);
+                    return (
+                      <div className="workday-task-row" key={task.key}>
+                        <label><input type="checkbox" checked={selectedIndex >= 0} onChange={(event) => setWorkdayTaskKeys((current) => event.target.checked ? [...current, task.key] : current.filter((key) => key !== task.key))} /><span><strong>{plannerTaskTitle(task)}</strong><small>{task.plannedStartAt ? new Date(task.plannedStartAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "Без времени"}{task.estimatedMinutes ? ` · оценка ${task.estimatedMinutes} мин` : ""}</small></span></label>
+                        {selectedIndex >= 0 && <div className="workday-order-actions">
+                          <button type="button" aria-label="Выше" disabled={selectedIndex === 0} onClick={() => setWorkdayTaskKeys((current) => { const next = [...current]; [next[selectedIndex - 1], next[selectedIndex]] = [next[selectedIndex], next[selectedIndex - 1]]; return next; })}>↑</button>
+                          <button type="button" aria-label="Ниже" disabled={selectedIndex === workdayTaskKeys.length - 1} onClick={() => setWorkdayTaskKeys((current) => { const next = [...current]; [next[selectedIndex + 1], next[selectedIndex]] = [next[selectedIndex], next[selectedIndex + 1]]; return next; })}>↓</button>
+                        </div>}
+                      </div>
+                    );
+                  })}
+                  {workdayTaskKeys.length === 0 && <p className="muted">{workdayCandidateKeys.length ? "Отметьте хотя бы одну задачу, чтобы начать день." : "В планировщике пока нет активных задач."}</p>}
+                </div>
+                <div className="workday-modal-actions">
+                  <button type="button" onClick={deferWorkdayStart}>Позже</button>
+                  <button type="button" className="primary" disabled={!workdayTaskKeys.length || workdayStartBusy} onClick={() => void beginWorkday()}>{workdayStartBusy ? "Запускаю…" : "Начать день и запустить таймер"}</button>
+                </div>
+              </section>
+            </div>
+          )}
+          {endPromptOpen && activeWorkday && (
+            <div className="workday-modal-backdrop">
+              <section className="workday-modal" role="dialog" aria-modal="true" aria-labelledby="workday-end-heading">
+                <span className="home-create-kicker">Контроллер рабочего дня</span>
+                <h2 id="workday-end-heading">Подведём итоги дня?</h2>
+                <div className="workday-day-stats">
+                  <div><strong>{formatTime(workdayTrackedMs)}</strong><small>учтено времени</small></div>
+                  <div><strong>{workdayCompletedCount}</strong><small>задач выполнено</small></div>
+                </div>
+                <p>Выберите незавершённые задачи, которые перенести на завтра:</p>
+                <div className="workday-task-list">
+                  {activeWorkday.taskKeys.map((taskKey) => {
+                    const task = tasks.find((item) => item.key === taskKey);
+                    if (!task || task.completedAt) return null;
+                    return <div className="workday-task-row" key={task.key}><label><input type="checkbox" checked={workdayCarryKeys.includes(task.key)} onChange={(event) => setWorkdayCarryKeys((current) => event.target.checked ? [...current, task.key] : current.filter((key) => key !== task.key))} /><span><strong>{plannerTaskTitle(task)}</strong><small>Останется в планировщике{task.due ? ` · текущий срок ${task.due}` : ""}</small></span></label></div>;
+                  })}
+                  {!activeWorkday.taskKeys.some((taskKey) => {
+                    const task = tasks.find((item) => item.key === taskKey);
+                    return task && !task.completedAt;
+                  }) && <p className="muted">Все задачи плана завершены.</p>}
+                </div>
+                <div className="workday-modal-actions">
+                  <button type="button" onClick={continueWorkdayAfterSummary}>Продолжить работу · напомнить через 30 мин</button>
+                  <button type="button" className="primary" onClick={() => void finishWorkday()}>Завершить день</button>
+                </div>
+                <small className="muted">При завершении таймер остановится. Перенос изменит только локальный планировщик.</small>
+              </section>
+            </div>
+          )}
+          {transitionPromptOpen && !endPromptOpen && nextWorkdayTask && (
+            <div className="workday-modal-backdrop">
+              <section className="workday-modal" role="dialog" aria-modal="true" aria-labelledby="workday-transition-heading">
+                <span className="home-create-kicker">Контроллер рабочего дня</span>
+                <h2 id="workday-transition-heading">Пора перейти к следующей задаче?</h2>
+                <p className="workday-transition-current">Сейчас: {plannerTaskTitle(currentWorkdayTask || nextWorkdayTask)}</p>
+                <p className="workday-transition-next">Далее: <strong>{plannerTaskTitle(nextWorkdayTask)}</strong>{nextWorkdayTask.plannedStartAt ? ` · ${new Date(nextWorkdayTask.plannedStartAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}` : ""}</p>
+                <div className="workday-modal-actions">
+                  <button type="button" onClick={skipNextWorkdayTask}>Пропустить следующую</button>
+                  <button type="button" onClick={continueCurrentWorkdayTask}>Продолжить текущую · напомнить через 15 мин</button>
+                  <button type="button" className="primary" onClick={() => void switchToNextWorkdayTask()}>Переключиться и запустить таймер</button>
+                </div>
+              </section>
+            </div>
+          )}
+          {overrunPromptOpen && !transitionPromptOpen && !endPromptOpen && runningTimer && runningTask && (
             <div
               className="overrun-modal-backdrop"
               onMouseDown={(event) => {

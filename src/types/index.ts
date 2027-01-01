@@ -21,6 +21,7 @@ export interface Profile {
   keywords: string;
   timezone: string;
   schedule: string;
+  workdays?: number[];
   role: string;
   department: string;
   projects: string;
@@ -200,6 +201,7 @@ export const emptyProfile: Profile = {
   keywords: "",
   timezone: "Europe/Moscow",
   schedule: "09:00–18:00",
+  workdays: [1, 2, 3, 4, 5],
   role: "",
   department: "",
   projects: "",
