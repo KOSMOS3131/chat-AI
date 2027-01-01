@@ -14,6 +14,7 @@ import {
   Check,
   ChevronRight,
   Clock3,
+  Copy,
   ExternalLink,
   FileText,
   House,
@@ -269,6 +270,8 @@ function App() {
   const [reportIssues, setReportIssues] = useState("");
   const [reportResult, setReportResult] = useState("");
   const [reportAiStatus, setReportAiStatus] = useState("");
+  const [weeklyReportFormat, setWeeklyReportFormat] = useState<"short" | "tasks" | "manager">("short");
+  const [weeklyReportCopied, setWeeklyReportCopied] = useState(false);
   const [aiEndpointDraft, setAiEndpointDraft] = useState("https://llm-ai.inventive.ru/v1/chat/completions");
   const [aiModelDraft, setAiModelDraft] = useState("local-llm-low");
   const [aiTokenDraft, setAiTokenDraft] = useState("");
@@ -838,6 +841,62 @@ function App() {
       )
     );
   }, 0);
+  const reportWeekStart = new Date(now);
+  reportWeekStart.setHours(0, 0, 0, 0);
+  reportWeekStart.setDate(reportWeekStart.getDate() - ((reportWeekStart.getDay() + 6) % 7));
+  const reportWeekEnd = new Date(reportWeekStart);
+  reportWeekEnd.setDate(reportWeekEnd.getDate() + 7);
+  const reportWeekDays = Array.from({ length: 7 }, (_, index) => {
+    const start = new Date(reportWeekStart);
+    start.setDate(start.getDate() + index);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    const key = dayKey(start);
+    const completed = tasks.filter((task) => task.completedAt && dayKey(new Date(task.completedAt)) === key);
+    const taskTimes = new Map<string, number>();
+    const tracked = timeEntries.reduce((total, entry) => {
+      const taskStart = Math.max(entry.startedAt, start.getTime());
+      const taskEnd = Math.min(entry.endedAt || now, end.getTime());
+      const taskDuration = entry.source === "manual" || entry.source === "kaiten"
+        ? (entry.startedAt >= start.getTime() && entry.startedAt < end.getTime()
+            ? entry.durationMs || Math.max(0, (entry.endedAt || entry.startedAt) - entry.startedAt) : 0)
+        : Math.max(0, taskEnd - taskStart);
+      if (taskDuration) taskTimes.set(entry.taskKey, (taskTimes.get(entry.taskKey) || 0) + taskDuration);
+      if (entry.source === "manual" || entry.source === "kaiten") {
+        return total + taskDuration;
+      }
+      return total + taskDuration;
+    }, 0);
+    return { start, completed, tracked, taskTimes };
+  });
+  const weeklyTaskTime = new Map<string, number>();
+  for (const entry of timeEntries) {
+    if (!tasks.some((task) => task.key === entry.taskKey)) continue;
+    const duration = entry.source === "manual" || entry.source === "kaiten"
+      ? (entry.startedAt >= reportWeekStart.getTime() && entry.startedAt < reportWeekEnd.getTime()
+          ? entry.durationMs || Math.max(0, (entry.endedAt || entry.startedAt) - entry.startedAt) : 0)
+      : Math.max(0, Math.min(entry.endedAt || now, reportWeekEnd.getTime()) - Math.max(entry.startedAt, reportWeekStart.getTime()));
+    weeklyTaskTime.set(entry.taskKey, (weeklyTaskTime.get(entry.taskKey) || 0) + duration);
+  }
+  const reportMajorTasks = tasks.filter((task) => (weeklyTaskTime.get(task.key) || 0) > 60 * 60 * 1000)
+    .sort((a, b) => (weeklyTaskTime.get(b.key) || 0) - (weeklyTaskTime.get(a.key) || 0));
+  const completedThisWeek = tasks.filter((task) => task.completedAt && task.completedAt >= reportWeekStart.getTime() && task.completedAt < reportWeekEnd.getTime());
+  const weekLabel = `${reportWeekStart.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })} — ${new Date(reportWeekEnd.getTime() - 1).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" })}`;
+  const completedLines = completedThisWeek.map((task) => `• ${plannerTaskTitle(task)}`);
+  const reportPreview = weeklyReportFormat === "short"
+    ? `Сводка за неделю (${weekLabel})\n\nВыполнено задач: ${completedThisWeek.length}\nУчтено времени: ${formatTime(reportWeekDays.reduce((sum, day) => sum + day.tracked, 0))}${completedLines.length ? `\n\nСделано:\n${completedLines.join("\n")}` : "\n\nЗавершённых задач за эту неделю нет."}`
+    : weeklyReportFormat === "tasks"
+      ? `Отчёт по задачам за неделю (${weekLabel})\n\nВыполнено (${completedThisWeek.length}):\n${completedLines.length ? completedLines.join("\n") : "• Нет завершённых задач"}\n\nУчтённое время по задачам:\n${Array.from(weeklyTaskTime.entries()).filter(([, duration]) => duration > 0).sort((a, b) => b[1] - a[1]).map(([key, duration]) => `• ${plannerTaskTitle(tasks.find((task) => task.key === key)!)} — ${formatTime(duration)}`).join("\n") || "• Нет записей времени"}`
+      : `Итоги работы за неделю (${weekLabel})\n\nЗа неделю завершено ${completedThisWeek.length} ${completedThisWeek.length === 1 ? "задача" : "задач"}. На работу учтено ${formatTime(reportWeekDays.reduce((sum, day) => sum + day.tracked, 0))}.${completedLines.length ? `\n\nВыполненные задачи:\n${completedLines.join("\n")}` : ""}\n\n${reportMajorTasks.length ? `Основные задачи по затраченному времени:\n${reportMajorTasks.map((task) => `• ${plannerTaskTitle(task)} — ${formatTime(weeklyTaskTime.get(task.key) || 0)}`).join("\n")}` : "По задачам нет записей времени больше одного часа."}`;
+  async function copyWeeklyReport() {
+    try {
+      await navigator.clipboard.writeText(reportPreview);
+      setWeeklyReportCopied(true);
+      window.setTimeout(() => setWeeklyReportCopied(false), 2000);
+    } catch {
+      setWeeklyReportCopied(false);
+    }
+  }
 
   return (
     <div className="app">
@@ -1593,58 +1652,61 @@ function App() {
           )}
           {page === "reports" && (
             <section className="panel">
-              {(() => {
-                const today = dayKey(new Date());
-                const completedToday = tasks.filter(
-                  (task) => task.completedAt && dayKey(new Date(task.completedAt)) === today,
-                );
-                const remaining = activeTasks;
-                const plannedToday = remaining.filter((task) => task.due === today);
-                return (
-                  <section className="planner-day-summary" aria-label="Сводка за сегодня">
-                    <div className="planner-day-summary-head">
-                      <div>
-                        <h2>Сводка за сегодня</h2>
-                        <p>Что сделано и что ещё запланировано</p>
+              <section className="planner-day-summary" aria-label="Сводка за неделю">
+                <div className="planner-day-summary-head">
+                  <div>
+                    <h2>Сводка за неделю</h2>
+                    <p>{weekLabel}</p>
+                  </div>
+                </div>
+                <section className="weekly-report-copy" aria-label="Текстовая сводка">
+                  <div className="weekly-report-format-head">
+                    <div>
+                      <h3>Сводка задач для копирования</h3>
+                      <p>Выберите вариант, проверьте текст и скопируйте его в чат или документ.</p>
+                    </div>
+                    <button type="button" className="primary" onClick={() => void copyWeeklyReport()}>
+                      <Copy size={15} /> {weeklyReportCopied ? "Скопировано" : "Копировать сводку"}
+                    </button>
+                  </div>
+                  <div className="weekly-report-formats" role="group" aria-label="Вариант сводки">
+                    <button type="button" aria-pressed={weeklyReportFormat === "short"} className={weeklyReportFormat === "short" ? "selected" : ""} onClick={() => setWeeklyReportFormat("short")}>
+                      <strong>Коротко</strong><span>Итог и выполненное</span>
+                    </button>
+                    <button type="button" aria-pressed={weeklyReportFormat === "tasks"} className={weeklyReportFormat === "tasks" ? "selected" : ""} onClick={() => setWeeklyReportFormat("tasks")}>
+                      <strong>По задачам</strong><span>Список и время</span>
+                    </button>
+                    <button type="button" aria-pressed={weeklyReportFormat === "manager"} className={weeklyReportFormat === "manager" ? "selected" : ""} onClick={() => setWeeklyReportFormat("manager")}>
+                      <strong>Для руководителя</strong><span>Готовый текст итогов</span>
+                    </button>
+                  </div>
+                  <pre className="weekly-report-preview">{reportPreview}</pre>
+                </section>
+                <div className="weekly-report-days">
+                  {reportWeekDays.map(({ start, completed, tracked, taskTimes }) => (
+                    <article className="weekly-report-day" key={dayKey(start)}>
+                      <div className="weekly-report-day-head">
+                        <h3>{start.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}</h3>
+                        <strong>{formatTime(tracked)}</strong>
                       </div>
-                      {plannedToday.length > 0 && (
-                        <button
-                          onClick={() =>
-                            void Promise.all(plannedToday.map(moveTaskToTomorrow))
-                          }
-                        >
-                          Перенести всё на завтра
-                        </button>
-                      )}
-                    </div>
-                    <div className="planner-day-summary-stats">
-                      <div><strong>{completedToday.length}</strong><span>Сделано сегодня</span></div>
-                      <div><strong>{remaining.length}</strong><span>Осталось всего</span></div>
-                      <div><strong>{plannedToday.length}</strong><span>Запланировано на сегодня</span></div>
-                      <div><strong>{formatTime(trackedToday)}</strong><span>Учтено времени сегодня</span></div>
-                    </div>
-                    <h3>Выполненные задачи</h3>
-                    {completedToday.length > 0 ? (
-                      <ul className="planner-day-summary-list">
-                        {completedToday.map((task) => <li key={task.key}><span>{plannerTaskTitle(task)}</span></li>)}
-                      </ul>
-                    ) : <p className="planner-day-summary-note">Сегодня пока нет выполненных задач.</p>}
-                    <h3>Запланировано на сегодня</h3>
-                    {plannedToday.length > 0 ? (
-                      <ul className="planner-day-summary-list">
-                        {plannedToday.map((task) => (
-                          <li key={task.key}>
-                            <span>{plannerTaskTitle(task)}</span>
-                            <button onClick={() => void moveTaskToTomorrow(task)}>
-                              На завтра
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : <p className="planner-day-summary-note">На сегодня незавершённых задач нет.</p>}
-                  </section>
-                );
-              })()}
+                      {taskTimes.size || completed.length ? (
+                        <ul className="planner-day-summary-list">
+                          {tasks.filter((task) => taskTimes.has(task.key) || completed.some((item) => item.key === task.key)).map((task) => <li key={task.key}><span>{plannerTaskTitle(task)}{completed.some((item) => item.key === task.key) && <small>Завершена</small>}</span>{taskTimes.has(task.key) && <strong>{formatTime(taskTimes.get(task.key) || 0)}</strong>}</li>)}
+                        </ul>
+                      ) : <p className="planner-day-summary-note">Нет задач или учтённого времени.</p>}
+                    </article>
+                  ))}
+                </div>
+                <div className="weekly-report-major">
+                  <h3>Крупнейшие задачи за неделю</h3>
+                  <p className="planner-day-summary-note">Задачи, на которые потрачено больше часа.</p>
+                  {reportMajorTasks.length ? (
+                    <ul className="planner-day-summary-list">
+                      {reportMajorTasks.map((task) => <li key={task.key}><span>{plannerTaskTitle(task)}</span><strong>{formatTime(weeklyTaskTime.get(task.key) || 0)}</strong></li>)}
+                    </ul>
+                  ) : <p className="planner-day-summary-note">Задач с таким временем пока нет.</p>}
+                </div>
+              </section>
             </section>
           )}
           {page === "settings" && (

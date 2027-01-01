@@ -1,3 +1,7 @@
+# 0.1.80
+
+- Add three copyable weekly task summary formats to Reports.
+
 # 0.1.78
 
 - Add a dedicated Reports section with today's completed and planned tasks and tracked time.
