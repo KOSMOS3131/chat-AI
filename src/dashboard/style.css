@@ -434,6 +434,11 @@ header {
   gap: 18px;
   align-items: start;
 }
+.home-quick-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
 .panel {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -448,6 +453,182 @@ header {
   justify-content: space-between;
   gap: 10px;
   border-bottom: 1px solid var(--line);
+}
+.home-panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.home-create-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: rgba(5, 7, 15, 0.72);
+  backdrop-filter: blur(4px);
+}
+.home-create-dialog {
+  width: min(100%, 620px);
+  max-height: min(92vh, 780px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+}
+.home-create-dialog > .form {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+}
+.home-create-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.home-create-heading h2 {
+  margin: 3px 0 0;
+}
+.home-create-kicker {
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.home-create-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.home-create-note {
+  margin: -4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.home-create-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+.home-create-actions button,
+.home-create-heading button {
+  min-height: 44px;
+}
+.overrun-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1250;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(5, 7, 15, 0.72);
+  backdrop-filter: blur(4px);
+}
+.overrun-modal {
+  display: grid;
+  gap: 14px;
+  width: min(100%, 480px);
+  max-height: min(92vh, 640px);
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+}
+.overrun-modal-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.overrun-modal-heading h2 {
+  margin: 3px 0 0;
+}
+.overrun-task-title {
+  margin: 0;
+  font-weight: 700;
+}
+.overrun-modal-copy {
+  margin: 0;
+  color: var(--muted);
+}
+.overrun-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.overrun-modal-actions button,
+.overrun-modal-heading button {
+  min-height: 44px;
+}
+.overrun-modal > small {
+  line-height: 1.5;
+}
+.home-create-summary {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.home-create-summary > div {
+  display: grid;
+  grid-template-columns: minmax(88px, 0.28fr) minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.home-create-summary > div:last-child {
+  border-bottom: 0;
+}
+.home-create-summary dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.home-create-summary dd {
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.home-create-description-preview {
+  white-space: pre-wrap;
+  font-weight: 400 !important;
+}
+.home-create-error {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, #d55c65 45%, var(--line));
+  border-radius: 9px;
+  background: color-mix(in srgb, #d55c65 10%, var(--panel));
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 640px) {
+  .home-create-backdrop {
+    padding: 24px;
+  }
+  .home-create-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .home-create-fields label:last-child {
+    grid-column: 1 / -1;
+  }
 }
 .kaiten-card-tabs {
   display: flex;
@@ -1106,8 +1287,7 @@ header {
   font-size: 13px;
   line-height: 1.55;
 }
-.weekly-report-day,
-.weekly-report-major {
+.weekly-report-day {
   padding: 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -1117,9 +1297,21 @@ header {
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
+  cursor: pointer;
+  list-style: none;
 }
-.weekly-report-day-head h3,
-.weekly-report-major h3 {
+.weekly-report-day-head::-webkit-details-marker {
+  display: none;
+}
+.weekly-report-day-head::before {
+  content: "▸";
+  color: var(--muted);
+  transition: transform 120ms ease;
+}
+.weekly-report-day[open] .weekly-report-day-head::before {
+  transform: rotate(90deg);
+}
+.weekly-report-day-head h3 {
   margin: 0;
   text-transform: capitalize;
 }
@@ -1139,12 +1331,6 @@ header {
   color: var(--muted);
   font-size: 11px;
 }
-.weekly-report-major {
-  margin-top: 16px;
-}
-.weekly-report-major .planner-day-summary-list {
-  margin-top: 6px;
-}
 @media (max-width: 720px) {
   .weekly-report-format-head {
     align-items: stretch;
@@ -1156,65 +1342,6 @@ header {
 }
 .planner-form {
   position: static;
-}
-.overrun-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1250;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(5, 7, 15, 0.72);
-  backdrop-filter: blur(4px);
-}
-.overrun-modal {
-  display: grid;
-  gap: 14px;
-  width: min(100%, 480px);
-  max-height: min(92vh, 640px);
-  overflow: auto;
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--panel);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
-}
-.overrun-modal-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-.overrun-modal-heading h2 {
-  margin: 3px 0 0;
-}
-.overrun-modal-kicker {
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.overrun-task-title {
-  margin: 0;
-  font-weight: 700;
-}
-.overrun-modal-copy {
-  margin: 0;
-  color: var(--muted);
-}
-.overrun-modal-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.overrun-modal-actions button,
-.overrun-modal-heading button {
-  min-height: 44px;
-}
-.overrun-modal > small {
-  line-height: 1.5;
 }
 .planner-modal-backdrop {
   display: contents;

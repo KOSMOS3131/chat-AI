@@ -1,3 +1,7 @@
+# 0.1.83
+
+- Add a prominent Create Task button to the home dashboard.
+
 # 0.1.81
 
 - Collapse Kaiten board selection in connection settings.

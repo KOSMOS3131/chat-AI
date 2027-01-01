@@ -288,6 +288,15 @@ function App() {
   const [aiModelDraft, setAiModelDraft] = useState("local-llm-low");
   const [aiTokenDraft, setAiTokenDraft] = useState("");
   const [selectedDay, setSelectedDay] = useState("");
+  const [homeCreateOpen, setHomeCreateOpen] = useState(false);
+  const [homeCreateStep, setHomeCreateStep] = useState<"form" | "confirm">("form");
+  const [homeCreateTitle, setHomeCreateTitle] = useState("");
+  const [homeCreateDescription, setHomeCreateDescription] = useState("");
+  const [homeCreateDue, setHomeCreateDue] = useState("");
+  const [homeCreateBoardId, setHomeCreateBoardId] = useState(0);
+  const [homeCreateColumnId, setHomeCreateColumnId] = useState(0);
+  const [homeCreateTaskKey, setHomeCreateTaskKey] = useState("");
+  const [homeCreateError, setHomeCreateError] = useState("");
   const overrunExceeded = !!(
     runningTimer &&
     runningTask?.estimatedMinutes &&
@@ -345,6 +354,15 @@ function App() {
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [editingKey]);
+
+  useEffect(() => {
+    if (!homeCreateOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) closeHomeCreate();
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [homeCreateOpen, busy]);
 
   useEffect(() => {
     if (!overrunPromptOpen) return;
@@ -684,6 +702,120 @@ function App() {
           ? error.message
           : "Не удалось создать карточку Kaiten",
       );
+    }
+  }
+
+  function openHomeCreate() {
+    if (!account?.kaiten || boards.length === 0) {
+      setStatus("Подключите Kaiten и обновите список досок перед созданием задачи.");
+      return;
+    }
+    const savedBoardId = Number(
+      localStorage.getItem(`plannerDefaultKaitenBoard:${id}`),
+    );
+    const selectedBoard =
+      boards.find((board) => board.id === savedBoardId) ||
+      boards.find((board) => board.id === defaultBoardId) ||
+      boards[0];
+    setHomeCreateTitle("");
+    setHomeCreateDescription("");
+    setHomeCreateDue("");
+    setHomeCreateBoardId(selectedBoard?.id || 0);
+    setHomeCreateColumnId(0);
+    setHomeCreateTaskKey("");
+    setHomeCreateError("");
+    setHomeCreateStep("form");
+    setHomeCreateOpen(true);
+  }
+
+  function closeHomeCreate() {
+    setHomeCreateOpen(false);
+    setHomeCreateStep("form");
+    setHomeCreateTitle("");
+    setHomeCreateDescription("");
+    setHomeCreateDue("");
+    setHomeCreateBoardId(0);
+    setHomeCreateColumnId(0);
+    setHomeCreateTaskKey("");
+    setHomeCreateError("");
+  }
+
+  async function createHomeKaitenTask() {
+    if (!account || !homeCreateTitle.trim() || !homeCreateBoardId || !homeCreateColumnId) return;
+    setBusy(true);
+    setHomeCreateError("");
+    let task: PlannerTask;
+    let pendingTaskKey = homeCreateTaskKey;
+    try {
+      const old = homeCreateTaskKey
+        ? await db.plannerTasks.get(homeCreateTaskKey)
+        : undefined;
+      task = {
+        key: old?.key || `${id}:${crypto.randomUUID()}`,
+        accountId: id,
+        id: old?.id || crypto.randomUUID(),
+        title: homeCreateTitle.trim(),
+        description: homeCreateDescription.trim(),
+        due: homeCreateDue,
+        boardId: homeCreateBoardId,
+        columnId: homeCreateColumnId,
+        state: "creating",
+        updatedAt: Date.now(),
+        ...(old?.createdCardId ? { createdCardId: old.createdCardId } : {}),
+        ...(old?.kaitenCardId ? { kaitenCardId: old.kaitenCardId } : {}),
+      };
+      if (old) await db.plannerTasks.put(task);
+      else await db.plannerTasks.add(task);
+      pendingTaskKey = task.key;
+      setHomeCreateTaskKey(task.key);
+
+      const auth = await secret(id, "kaiten");
+      if (!auth) throw new Error("Повторно подключите Kaiten в настройках.");
+      const selectedBoard = boards.find((board) => board.id === task.boardId);
+      const card = await kaiten.createPlannerCard(account, auth, task, selectedBoard);
+      await db.cards.put(card);
+      await db.plannerTasks.update(task.key, {
+        state: "created",
+        createdCardId: card.id,
+        kaitenCardId: card.id,
+        error: "",
+        updatedAt: Date.now(),
+      });
+      if (card.state === 2) {
+        void startPlannerTimer(id, task.key).catch(() => undefined);
+      }
+      setStatus(`Задача #${card.id} создана в Kaiten и добавлена в планировщик.`);
+      closeHomeCreate();
+      void syncAccount(account, true).catch(() => undefined);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Не удалось создать задачу в Kaiten.";
+      if (pendingTaskKey) {
+        await db.plannerTasks.update(pendingTaskKey, {
+          state: "error",
+          error: message,
+          updatedAt: Date.now(),
+        });
+      } else {
+        const failedTask: PlannerTask = {
+          key: `${id}:${crypto.randomUUID()}`,
+          accountId: id,
+          id: crypto.randomUUID(),
+          title: homeCreateTitle.trim(),
+          description: homeCreateDescription.trim(),
+          due: homeCreateDue,
+          boardId: homeCreateBoardId,
+          columnId: homeCreateColumnId,
+          state: "error",
+          error: message,
+          updatedAt: Date.now(),
+        };
+        await db.plannerTasks.add(failedTask);
+        setHomeCreateTaskKey(failedTask.key);
+      }
+      setHomeCreateError(message);
+      setStatus(`Не удалось создать задачу в Kaiten: ${message}`);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -1043,6 +1175,16 @@ function App() {
             </p>
           )}
           {page === "home" && (
+            <>
+            <div className="home-quick-actions">
+              <button
+                className="primary"
+                disabled={busy || !account?.kaiten || boards.length === 0}
+                onClick={openHomeCreate}
+              >
+                <Plus size={16} /> Создать задачу
+              </button>
+            </div>
             <div className="dashboard-grid">
               <section className="panel">
                 <div className="panel-head">
@@ -1050,13 +1192,15 @@ function App() {
                     <h2>Рабочая сводка</h2>
                     <p>Задачи Kaiten и планировщика</p>
                   </div>
-                  <button
-                    className="text-button"
-                    disabled={busy}
-                    onClick={() => void refreshKaiten()}
-                  >
-                    <RefreshCw size={14} /> Обновить Kaiten
-                  </button>
+                  <div className="home-panel-actions">
+                    <button
+                      className="text-button"
+                      disabled={busy}
+                      onClick={() => void refreshKaiten()}
+                    >
+                      <RefreshCw size={14} /> Обновить Kaiten
+                    </button>
+                  </div>
                 </div>
                 <div className="metrics">
                   <div className="metric">
@@ -1107,6 +1251,154 @@ function App() {
                 {activeTasks.length === 0 && (
                   <div className="empty">
                     Добавьте первую задачу в планировщик.
+                  </div>
+                )}
+              </section>
+            </div>
+            </>
+          )}
+          {page === "home" && homeCreateOpen && (
+            <div
+              className="home-create-backdrop"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget && !busy) closeHomeCreate();
+              }}
+            >
+              <section
+                className="home-create-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="home-create-heading"
+              >
+                {homeCreateStep === "form" ? (
+                  <form
+                    className="form"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      setHomeCreateError("");
+                      setHomeCreateStep("confirm");
+                    }}
+                  >
+                    <div className="home-create-heading">
+                      <div>
+                        <span className="home-create-kicker">Новая карточка</span>
+                        <h2 id="home-create-heading">Создать задачу</h2>
+                      </div>
+                      <button
+                        className="icon"
+                        type="button"
+                        aria-label="Закрыть"
+                        disabled={busy}
+                        onClick={closeHomeCreate}
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <label>
+                      Название
+                      <input
+                        autoFocus
+                        required
+                        maxLength={1024}
+                        value={homeCreateTitle}
+                        onChange={(event) => setHomeCreateTitle(event.target.value)}
+                        placeholder="Например, подготовить план работ"
+                      />
+                    </label>
+                    <label>
+                      Описание
+                      <textarea
+                        rows={4}
+                        maxLength={32768}
+                        value={homeCreateDescription}
+                        onChange={(event) => setHomeCreateDescription(event.target.value)}
+                        placeholder="Что нужно сделать и какой результат ожидается"
+                      />
+                    </label>
+                    <div className="home-create-fields">
+                      <label>
+                        Доска
+                        <select
+                          required
+                          value={homeCreateBoardId || ""}
+                          onChange={(event) => {
+                            setHomeCreateBoardId(Number(event.target.value));
+                            setHomeCreateColumnId(0);
+                          }}
+                        >
+                          <option value="">Выберите доску</option>
+                          {boards.map((board) => (
+                            <option key={board.id} value={board.id}>{board.name}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Колонка
+                        <select
+                          required
+                          value={homeCreateColumnId || ""}
+                          onChange={(event) => setHomeCreateColumnId(Number(event.target.value))}
+                          disabled={!homeCreateBoardId}
+                        >
+                          <option value="">Выберите колонку</option>
+                          {boards.find((board) => board.id === homeCreateBoardId)?.columns.map((column) => (
+                            <option key={column.id} value={column.id}>{column.name}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Срок
+                        <input
+                          type="date"
+                          value={homeCreateDue}
+                          onChange={(event) => setHomeCreateDue(event.target.value)}
+                        />
+                      </label>
+                    </div>
+                    <p className="home-create-note">Ответственный не выбран — используется поведение Kaiten по умолчанию.</p>
+                    <div className="home-create-actions">
+                      <button type="button" disabled={busy} onClick={closeHomeCreate}>Отмена</button>
+                      <button className="primary" type="submit" disabled={busy || !homeCreateTitle.trim() || !homeCreateBoardId || !homeCreateColumnId}>
+                        Продолжить <ChevronRight size={16} />
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="form">
+                    <div className="home-create-heading">
+                      <div>
+                        <span className="home-create-kicker">Проверьте перед отправкой</span>
+                        <h2 id="home-create-heading">Создать в Kaiten?</h2>
+                      </div>
+                      <button
+                        className="icon"
+                        type="button"
+                        aria-label="Закрыть"
+                        disabled={busy}
+                        onClick={closeHomeCreate}
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <dl className="home-create-summary">
+                      <div><dt>Название</dt><dd>{homeCreateTitle.trim()}</dd></div>
+                      <div><dt>Доска</dt><dd>{boards.find((board) => board.id === homeCreateBoardId)?.name}</dd></div>
+                      <div><dt>Колонка</dt><dd>{boards.find((board) => board.id === homeCreateBoardId)?.columns.find((column) => column.id === homeCreateColumnId)?.name}</dd></div>
+                      <div><dt>Срок</dt><dd>{homeCreateDue ? new Date(`${homeCreateDue}T00:00:00`).toLocaleDateString("ru-RU") : "Не задан"}</dd></div>
+                      {homeCreateDescription.trim() && <div><dt>Описание</dt><dd className="home-create-description-preview">{homeCreateDescription.trim()}</dd></div>}
+                    </dl>
+                    {homeCreateError && (
+                      <p className="home-create-error" role="alert">
+                        Не удалось создать карточку: {homeCreateError}<br />
+                        Задача сохранена в планировщике со статусом ошибки.
+                      </p>
+                    )}
+                    <div className="home-create-actions">
+                      <button type="button" disabled={busy} onClick={() => setHomeCreateStep("form")}>Назад к форме</button>
+                      <button className="primary" type="button" disabled={busy} onClick={() => void createHomeKaitenTask()}>
+                        <Plus size={16} /> {busy ? "Создаю…" : "Создать в Kaiten"}
+                      </button>
+                    </div>
                   </div>
                 )}
               </section>
@@ -1725,17 +2017,17 @@ function App() {
                 </section>
                 <div className="weekly-report-days">
                   {reportWeekDays.map(({ start, completed, tracked, taskTimes }) => (
-                    <article className="weekly-report-day" key={dayKey(start)}>
-                      <div className="weekly-report-day-head">
+                    <details className="weekly-report-day" key={dayKey(start)}>
+                      <summary className="weekly-report-day-head">
                         <h3>{start.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}</h3>
                         <strong>{formatTime(tracked)}</strong>
-                      </div>
+                      </summary>
                       {taskTimes.size || completed.length ? (
                         <ul className="planner-day-summary-list">
                           {tasks.filter((task) => taskTimes.has(task.key) || completed.some((item) => item.key === task.key)).map((task) => <li key={task.key}><span>{plannerTaskTitle(task)}{completed.some((item) => item.key === task.key) && <small>Завершена</small>}</span>{taskTimes.has(task.key) && <strong>{formatTime(taskTimes.get(task.key) || 0)}</strong>}</li>)}
                         </ul>
                       ) : <p className="planner-day-summary-note">Нет задач или учтённого времени.</p>}
-                    </article>
+                    </details>
                   ))}
                 </div>
                 <div className="weekly-report-major">
@@ -2015,7 +2307,7 @@ function App() {
               >
                 <div className="overrun-modal-heading">
                   <div>
-                    <span className="overrun-modal-kicker">Бот-помощник</span>
+                    <span className="home-create-kicker">Бот-помощник</span>
                     <h2 id="overrun-modal-heading">Задача вышла за оценку</h2>
                   </div>
                   <button
