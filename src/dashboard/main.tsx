@@ -50,6 +50,7 @@ import * as kaiten from "../integrations/kaiten";
 import { answer as askAI } from "../ai";
 import { PlannerTimeTracker } from "./PlannerTimeTracker";
 import { PlannerBotsPanel } from "../planner/PlannerBotsPanel";
+import { getBotSettings } from "../planner/bot-settings";
 import { runPlannerBots } from "../planner/bots";
 import { startPlannerTimer, stopPlannerTimer } from "../planner/kaiten-sync";
 import "./style.css";
@@ -194,7 +195,18 @@ function App() {
           .toArray(),
       [],
     ) || [];
-  const runningTimer = activeTimers[0];
+  const runningTimer = activeTimers.find((entry) => entry.accountId === id);
+  const runningTask = tasks.find((task) => task.key === runningTimer?.taskKey);
+  const plannerBotSettings = useLiveQuery(
+    () => (id ? getBotSettings(id) : Promise.resolve(undefined)),
+    [id],
+  );
+  const overrunSnoozeKey = runningTimer
+    ? `planner-bot-overrun-snooze:${id}:${runningTimer.key}`
+    : "";
+  const overrunSnoozedUntil = overrunSnoozeKey
+    ? Number(localStorage.getItem(overrunSnoozeKey) || 0)
+    : 0;
   useEffect(() => {
     if (!desktop) return;
     let current = true;
@@ -276,6 +288,21 @@ function App() {
   const [aiModelDraft, setAiModelDraft] = useState("local-llm-low");
   const [aiTokenDraft, setAiTokenDraft] = useState("");
   const [selectedDay, setSelectedDay] = useState("");
+  const overrunExceeded = !!(
+    runningTimer &&
+    runningTask?.estimatedMinutes &&
+    plannerBotSettings?.enabled.overrun &&
+    now >=
+      runningTimer.startedAt +
+        runningTask.estimatedMinutes *
+          (1 + plannerBotSettings.overrunPercent / 100) *
+          60_000
+  );
+  const overrunPromptOpen =
+    overrunExceeded &&
+    now >= overrunSnoozedUntil &&
+    !editingKey &&
+    !reportTask;
   useEffect(() => {
     if (!desktop) return;
     void isAutostartEnabled()
@@ -318,6 +345,15 @@ function App() {
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [editingKey]);
+
+  useEffect(() => {
+    if (!overrunPromptOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") snoozeOverrun();
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [overrunPromptOpen, overrunSnoozeKey]);
 
   useEffect(() => {
     if (!account?.kaiten || !account.enabled) return;
@@ -439,6 +475,11 @@ function App() {
     setBoardId(0);
     setColumnId(0);
     setEditingKey("");
+  }
+  function snoozeOverrun() {
+    if (!overrunSnoozeKey) return;
+    localStorage.setItem(overrunSnoozeKey, String(Date.now() + 30 * 60_000));
+    setNow(Date.now());
   }
   const reportText = [
     "Отчёт о выполненной работе",
@@ -1957,6 +1998,58 @@ function App() {
                   )}
                 </section>
               )}
+            </div>
+          )}
+          {overrunPromptOpen && runningTimer && runningTask && (
+            <div
+              className="overrun-modal-backdrop"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) snoozeOverrun();
+              }}
+            >
+              <section
+                className="overrun-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="overrun-modal-heading"
+              >
+                <div className="overrun-modal-heading">
+                  <div>
+                    <span className="overrun-modal-kicker">Бот-помощник</span>
+                    <h2 id="overrun-modal-heading">Задача вышла за оценку</h2>
+                  </div>
+                  <button
+                    className="icon"
+                    type="button"
+                    aria-label="Отложить на 30 минут"
+                    onClick={snoozeOverrun}
+                  >
+                    ×
+                  </button>
+                </div>
+                <p className="overrun-task-title">{plannerTaskTitle(runningTask)}</p>
+                <p className="overrun-modal-copy">
+                  Таймер идёт {formatTime(now - runningTimer.startedAt)}, оценка —{" "}
+                  {formatTime(runningTask.estimatedMinutes! * 60_000)}. Что делаем дальше?
+                </p>
+                <div className="overrun-modal-actions">
+                  <button className="primary" type="button" onClick={snoozeOverrun}>
+                    Продолжить ещё 30 минут
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      snoozeOverrun();
+                      editTask(runningTask);
+                    }}
+                  >
+                    Пересмотреть задачу
+                  </button>
+                </div>
+                <small className="muted">
+                  Закрытие окна тоже отложит вопрос на 30 минут. Таймер продолжает идти.
+                </small>
+              </section>
             </div>
           )}
           <p className="muted sync-status">

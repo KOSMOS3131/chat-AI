@@ -1157,6 +1157,65 @@ header {
 .planner-form {
   position: static;
 }
+.overrun-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1250;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(5, 7, 15, 0.72);
+  backdrop-filter: blur(4px);
+}
+.overrun-modal {
+  display: grid;
+  gap: 14px;
+  width: min(100%, 480px);
+  max-height: min(92vh, 640px);
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+}
+.overrun-modal-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.overrun-modal-heading h2 {
+  margin: 3px 0 0;
+}
+.overrun-modal-kicker {
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.overrun-task-title {
+  margin: 0;
+  font-weight: 700;
+}
+.overrun-modal-copy {
+  margin: 0;
+  color: var(--muted);
+}
+.overrun-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.overrun-modal-actions button,
+.overrun-modal-heading button {
+  min-height: 44px;
+}
+.overrun-modal > small {
+  line-height: 1.5;
+}
 .planner-modal-backdrop {
   display: contents;
 }
