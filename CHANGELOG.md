@@ -1,3 +1,7 @@
+# 0.1.81
+
+- Collapse Kaiten board selection in connection settings.
+
 # 0.1.80
 
 - Add three copyable weekly task summary formats to Reports.

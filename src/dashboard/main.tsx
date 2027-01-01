@@ -1811,24 +1811,26 @@ function App() {
                 </form>
                 {account?.kaiten && (
                   <>
-                    <h3>Доски</h3>
-                    {boards.map((board) => (
-                      <label className="check" key={board.id}>
-                        <input
-                          type="checkbox"
-                          checked={account.boardIds.includes(board.id)}
-                          onChange={(event) => {
-                            const selected = event.target.checked
-                              ? [...new Set([...account.boardIds, board.id])]
-                              : account.boardIds.filter(
-                                  (value) => value !== board.id,
-                                );
-                            void db.accounts.update(id, { boardIds: selected });
-                          }}
-                        />
-                        {board.name}
-                      </label>
-                    ))}
+                    <details className="kaiten-board-settings">
+                      <summary>Доски</summary>
+                      {boards.map((board) => (
+                        <label className="check" key={board.id}>
+                          <input
+                            type="checkbox"
+                            checked={account.boardIds.includes(board.id)}
+                            onChange={(event) => {
+                              const selected = event.target.checked
+                                ? [...new Set([...account.boardIds, board.id])]
+                                : account.boardIds.filter(
+                                    (value) => value !== board.id,
+                                  );
+                              void db.accounts.update(id, { boardIds: selected });
+                            }}
+                          />
+                          {board.name}
+                        </label>
+                      ))}
+                    </details>
                     <button
                       onClick={() =>
                         void (async () => {
