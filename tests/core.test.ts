@@ -4,6 +4,7 @@ import { db, removeAccount } from "../src/database";
 import { newAccount } from "../src/types";
 import { tick } from "../src/monitoring/sync";
 import { runPlannerBots } from "../src/planner/bots";
+import { getBotSettings, saveBotSettings } from "../src/planner/bot-settings";
 
 afterEach(async () => {
   for (const table of db.tables) await table.clear();
@@ -72,6 +73,107 @@ describe("Kaiten planner", () => {
     expect(notices.map((notice) => notice.title).join(" ")).toContain(
       "Конфликт расписания",
     );
+  });
+
+  it("starts a planned timer using the account timezone across UTC midnight", async () => {
+    const account = newAccount("planner-timezone-start");
+    account.profile.timezone = "Pacific/Kiritimati";
+    await db.accounts.add(account);
+    const taskKey = `${account.id}:task`;
+    const now = new Date("2027-01-01T23:10:00Z").getTime();
+    await db.plannerTasks.add({
+      key: taskKey,
+      accountId: account.id,
+      id: "task",
+      title: "Timezone task",
+      description: "",
+      due: "",
+      plannedStartAt: new Date("2027-01-01T23:08:00Z").getTime(),
+      boardId: 0,
+      columnId: 0,
+      state: "draft",
+      updatedAt: now,
+    });
+    const settings = await getBotSettings(account.id);
+    await saveBotSettings({
+      ...settings,
+      enabled: {
+        ...settings.enabled,
+        "day-start": true,
+        "task-switch": true,
+        overrun: false,
+        "day-summary": false,
+        "work-sync": false,
+        deadlines: false,
+        "schedule-conflicts": false,
+      },
+    });
+
+    await runPlannerBots(account, now);
+
+    const timer = await db.plannerTimeEntries
+      .where("taskKey")
+      .equals(taskKey)
+      .first();
+    expect(timer?.startedAt).toBe(now);
+    expect(
+      (await db.plannerBotRuns.toArray()).some(
+        (run) => run.botId === "task-switch",
+      ),
+    ).toBe(false);
+  });
+
+  it("summarizes time clipped to the account-local day", async () => {
+    const account = newAccount("planner-timezone-summary");
+    account.profile.timezone = "Europe/Moscow";
+    account.profile.schedule = "09:00-18:00";
+    await db.accounts.add(account);
+    const now = new Date("2027-01-01T15:02:00Z").getTime();
+    const taskKey = `${account.id}:completed`;
+    await db.plannerTasks.add({
+      key: taskKey,
+      accountId: account.id,
+      id: "completed",
+      title: "Done",
+      description: "",
+      due: "",
+      completedAt: new Date("2027-01-01T14:00:00Z").getTime(),
+      boardId: 0,
+      columnId: 0,
+      state: "draft",
+      updatedAt: now,
+    });
+    await db.plannerTimeEntries.add({
+      key: "cross-midnight-manual",
+      accountId: account.id,
+      taskKey,
+      startedAt: new Date("2026-12-31T20:30:00Z").getTime(),
+      durationMs: 90 * 60_000,
+      source: "manual",
+    });
+    const settings = await getBotSettings(account.id);
+    await saveBotSettings({
+      ...settings,
+      enabled: {
+        ...settings.enabled,
+        "day-start": false,
+        "task-switch": false,
+        overrun: false,
+        "day-summary": true,
+        "work-sync": false,
+        deadlines: false,
+        "schedule-conflicts": false,
+      },
+    });
+
+    await runPlannerBots(account, now);
+
+    const notification = await db.notifications
+      .where("accountId")
+      .equals(account.id)
+      .first();
+    expect(notification?.title).toContain("1 ч 0 мин");
+    expect(notification?.title).toContain("задач завершено: 1");
   });
 
   it("stores manual and timer time entries against a planner task", async () => {

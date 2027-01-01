@@ -1,3 +1,12 @@
+# 0.1.76
+
+- Improve planner bot timing across profile time zones and local workdays.
+- Keep bot reminders reliable after missed schedule checks and repeat overdue reminders daily.
+- Make planner bot settings and activity history easier to scan.
+- Improve task report AI feedback and update cached Kaiten cards immediately after a confirmed change.
+- Add timezone coverage for planner timer starts and daily summaries.
+- Document the planned start-of-day workflow.
+
 # 0.1.75
 
 - Add a planner action to move a task into the Kaiten requester tab using a local exclusion flag.

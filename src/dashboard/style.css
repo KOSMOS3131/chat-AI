@@ -861,6 +861,25 @@ header {
 .planner-bots {
   margin-bottom: 18px;
 }
+.planner-bots-disclosure > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.planner-bots-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.planner-bots-disclosure > summary::after {
+  content: "▸";
+  flex: 0 0 auto;
+  color: var(--muted);
+  transition: transform 160ms ease;
+}
+.planner-bots-disclosure[open] > summary::after {
+  transform: rotate(90deg);
+}
+.planner-bots-content {
+  padding: 0 18px 14px;
+}
 .planner-bot-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1018,6 +1037,12 @@ header {
 .planner-report-task-title {
   margin: -4px 0 12px;
   color: var(--muted);
+}
+.planner-report-ai-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 .planner-report-preview {
   display: grid;

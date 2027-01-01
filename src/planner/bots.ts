@@ -1,6 +1,6 @@
 ﻿import { db, key } from "../database";
 import { notify } from "../notifications";
-import type { Account, PlannerBotId, PlannerTask } from "../types";
+import type { Account, PlannerBotId } from "../types";
 import { startPlannerTimer } from "./kaiten-sync";
 import { getBotSettings } from "./bot-settings";
 
@@ -13,40 +13,78 @@ async function once(
 ) {
   const runKey = key(accountId, `planner-bot:${botId}:${runId}`);
   if (await db.plannerBotRuns.get(runKey)) return false;
-  await db.plannerBotRuns.add({
-    key: runKey,
-    accountId,
-    botId,
-    taskKey,
-    time: Date.now(),
-    message,
-  });
-  return true;
+  try {
+    await db.plannerBotRuns.add({
+      key: runKey,
+      accountId,
+      botId,
+      taskKey,
+      time: Date.now(),
+      message,
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "ConstraintError")
+      return false;
+    throw error;
+  }
 }
 
-const localDay = (time: number) => {
-  const date = new Date(time);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-};
-const localTime = (time: number) => {
-  const date = new Date(time);
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-};
-
-function dateInTimezone(time: number, timezone: string) {
+function partsInTimezone(time: number, timezone: string) {
   try {
-    const parts = new Intl.DateTimeFormat("en-CA", {
+    return new Intl.DateTimeFormat("en-CA", {
       timeZone: timezone,
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
     }).formatToParts(new Date(time));
-    const part = (type: Intl.DateTimeFormatPartTypes) =>
-      parts.find((item) => item.type === type)?.value ?? "";
-    return `${part("year")}-${part("month")}-${part("day")}`;
   } catch {
-    return localDay(time);
+    return new Intl.DateTimeFormat("en-CA", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date(time));
   }
+}
+
+function dateInTimezone(time: number, timezone: string) {
+  const parts = partsInTimezone(time, timezone);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function timeInTimezone(time: number, timezone: string) {
+  const parts = partsInTimezone(time, timezone);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((item) => item.type === type)?.value ?? "00";
+  return `${part("hour")}:${part("minute")}`;
+}
+
+function startOfDayInTimezone(day: string, timezone: string) {
+  const [year, month, date] = day.split("-").map(Number);
+  const target = Date.UTC(year, month - 1, date);
+  let guess = target;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const parts = partsInTimezone(guess, timezone);
+    const part = (type: Intl.DateTimeFormatPartTypes) =>
+      Number(parts.find((item) => item.type === type)?.value ?? 0);
+    const represented = Date.UTC(
+      part("year"),
+      part("month") - 1,
+      part("day"),
+      part("hour"),
+      part("minute"),
+    );
+    guess += target - represented;
+  }
+  return guess;
 }
 
 function dayOffset(date: string, offset: number) {
@@ -61,7 +99,7 @@ export async function runPlannerBots(account: Account, now = Date.now()) {
     .where("accountId")
     .equals(account.id)
     .toArray();
-  const active = await db.plannerTimeEntries
+  let active = await db.plannerTimeEntries
     .where("accountId")
     .equals(account.id)
     .filter((entry) => entry.source === "timer" && !entry.endedAt)
@@ -78,7 +116,8 @@ export async function runPlannerBots(account: Account, now = Date.now()) {
       if (
         task.completedAt ||
         !start ||
-        localDay(start) !== localDay(now) ||
+        dateInTimezone(start, account.profile.timezone) !==
+          dateInTimezone(now, account.profile.timezone) ||
         now < start ||
         now - start > 8 * 60 * 60_000
       )
@@ -105,6 +144,7 @@ export async function runPlannerBots(account: Account, now = Date.now()) {
             .equals(account.id)
             .filter((entry) => entry.source === "timer" && !entry.endedAt)
             .toArray();
+          active = activeTimers[0];
         } catch (error) {
           message = `Не запустил «${task.title}»: ${error instanceof Error ? error.message : "ошибка"}`;
         }
@@ -121,7 +161,9 @@ export async function runPlannerBots(account: Account, now = Date.now()) {
     const next = tasks
       .filter(
         (task) =>
-          !task.completedAt && task.plannedStartAt && task.plannedStartAt > now,
+          !task.completedAt &&
+          task.plannedStartAt &&
+          task.plannedStartAt > now - 5 * 60_000,
       )
       .sort((a, b) => a.plannedStartAt! - b.plannedStartAt!)[0];
     if (
@@ -129,7 +171,11 @@ export async function runPlannerBots(account: Account, now = Date.now()) {
       next.plannedStartAt! - now <= settings.switchLeadMinutes * 60_000 &&
       active?.taskKey !== next.key
     ) {
-      const message = `Через ${settings.switchLeadMinutes} мин: «${next.title}»`;
+      const minutesUntil = Math.ceil((next.plannedStartAt! - now) / 60_000);
+      const message =
+        minutesUntil > 0
+          ? `Через ${minutesUntil} мин: «${next.title}»`
+          : `По плану сейчас начинается «${next.title}». Проверьте задачу и запустите таймер, если приступили.`;
       const id = `${next.key}:${next.plannedStartAt}`;
       if (await once(account.id, "task-switch", id, message, next.key))
         await notify(account, `planner-bot:task-switch:${id}`, message);
@@ -155,35 +201,43 @@ export async function runPlannerBots(account: Account, now = Date.now()) {
     );
     if (schedule) {
       const end = schedule[2];
-      const current = localTime(now);
-      if (current >= end && current <= addMinutes(end, 5)) {
-        const dayStart = new Date(now);
-        dayStart.setHours(0, 0, 0, 0);
+      const current = timeInTimezone(now, account.profile.timezone);
+      const elapsedMinutes =
+        (timeToMinutes(current) - timeToMinutes(end) + 1440) % 1440;
+      if (elapsedMinutes <= 5) {
+        const day = dateInTimezone(now, account.profile.timezone);
+        const dayStart = startOfDayInTimezone(day, account.profile.timezone);
+        const dayEnd = startOfDayInTimezone(
+          dayOffset(day, 1),
+          account.profile.timezone,
+        );
         const entries = await db.plannerTimeEntries
           .where("accountId")
           .equals(account.id)
           .toArray();
         const duration = entries.reduce((sum, entry) => {
-          if (
-            entry.startedAt < dayStart.getTime() ||
-            entry.startedAt >= dayStart.getTime() + 86_400_000
-          )
-            return sum;
+          const entryEnd =
+            entry.source === "manual"
+              ? entry.startedAt + (entry.durationMs || 0)
+              : entry.endedAt || now;
           return (
             sum +
-            (entry.source === "manual"
-              ? entry.durationMs || 0
-              : (entry.endedAt || now) - entry.startedAt)
+            Math.max(
+              0,
+              Math.min(entryEnd, dayEnd) - Math.max(entry.startedAt, dayStart),
+            )
           );
         }, 0);
         const completed = tasks.filter(
-          (task) => task.completedAt && task.completedAt >= dayStart.getTime(),
+          (task) =>
+            task.completedAt &&
+            dateInTimezone(task.completedAt, account.profile.timezone) === day,
         ).length;
         const message = `Итоги дня: ${Math.floor(duration / 3_600_000)} ч ${Math.floor((duration % 3_600_000) / 60_000)} мин в учёте, задач завершено: ${completed}.`;
-        if (await once(account.id, "day-summary", localDay(now), message))
+        if (await once(account.id, "day-summary", day, message))
           await notify(
             account,
-            `planner-bot:day-summary:${localDay(now)}`,
+            `planner-bot:day-summary:${day}`,
             message,
             undefined,
             true,
@@ -212,7 +266,8 @@ export async function runPlannerBots(account: Account, now = Date.now()) {
     ];
     for (const { task, kind } of items) {
       const message = `${kind}: «${task.title}»${task.due ? ` (до ${task.due})` : ""}. Проверьте срок и обновите план.`;
-      const phase = task.due < today ? "overdue" : `upcoming:${leadDays}`;
+      const phase =
+        task.due < today ? `overdue:${today}` : `upcoming:${leadDays}`;
       if (
         await once(
           account.id,
@@ -278,8 +333,7 @@ export async function runPlannerBots(account: Account, now = Date.now()) {
   }
 }
 
-function addMinutes(time: string, minutes: number) {
-  const [hours, mins] = time.split(":").map(Number);
-  const total = (hours * 60 + mins + minutes) % 1440;
-  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+function timeToMinutes(time: string) {
+  const [hours, minutes] = time.split(":").map(Number);
+  return hours * 60 + minutes;
 }

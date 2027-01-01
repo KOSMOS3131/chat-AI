@@ -22,7 +22,7 @@ const labels: {
     name: "Переход между задачами",
     description: "Заранее напоминает о следующей задаче с временем начала.",
     scenario:
-      "Выбирает ближайшую незавершённую задачу и напоминает за заданное число минут до её старта.",
+      "Выбирает ближайшую незавершённую задачу и напоминает за заданное число минут до старта. Если приложение было занято, уведомит в течение пяти минут после планового начала.",
   },
   {
     id: "overrun",
@@ -42,10 +42,9 @@ const labels: {
   {
     id: "work-sync",
     name: "Таймер по статусу Kaiten",
-    description:
-      "Запускает и останавливает локальный таймер вслед за изменением статуса карточки.",
+    description: "Локально ведёт таймер по статусу связанной карточки.",
     scenario:
-      "Проверяется при синхронизации Kaiten. Бот читает статусы и ведёт локальный таймер, но не меняет карточку и не отправляет запись времени. Отправить время можно вручную из учёта времени.",
+      "Во время синхронизации проверяет статус связанной карточки и запускает или останавливает локальный таймер. Не меняет карточку в Kaiten и не отправляет туда время. Отправка записи времени остаётся ручным действием.",
   },
   {
     id: "deadlines",
@@ -53,7 +52,7 @@ const labels: {
     description:
       "Заранее напоминает о приближающихся сроках и отмечает просроченные задачи.",
     scenario:
-      "Проверяет дату задачи и не завершён ли она. Каждое напоминание отправляется один раз на текущий срок; перенос даты создаёт новый контроль.",
+      "Проверяет дату задачи и её статус. О приближающемся сроке напоминает один раз; просроченные задачи напоминает раз в день. Перенос срока запускает новый контроль.",
   },
   {
     id: "schedule-conflicts",
@@ -74,7 +73,7 @@ export function PlannerBotsPanel({ account }: { account: Account }) {
           .where("accountId")
           .equals(account.id)
           .toArray()
-          .then((items) => items.sort((a, b) => b.time - a.time).slice(0, 4)),
+          .then((items) => items.sort((a, b) => b.time - a.time).slice(0, 8)),
       [account.id],
     ) || [];
   if (!settings) return null;
@@ -86,99 +85,105 @@ export function PlannerBotsPanel({ account }: { account: Account }) {
 
   return (
     <section className="panel planner-bots">
-      <div className="panel-head">
-        <div>
-          <h2>Боты-помощники</h2>
-          <p>
-            При синхронизации карточка в работе автоматически попадает в
-            планировщик и запускает таймер. При выходе из работы таймер
-            останавливается, а завершённое время отправляется в Kaiten. Для
-            автоматической реакции приложение должно быть запущено.
-          </p>
-        </div>
-      </div>
-      <div className="planner-bot-grid">
-        {labels.map((bot) => (
-          <div className="planner-bot-card" key={bot.id}>
-            <label className="planner-bot-toggle">
-              <input
-                type="checkbox"
-                checked={settings.enabled[bot.id]}
-                onChange={(event) =>
-                  updateEnabled(bot.id, event.target.checked)
-                }
-              />
-              <strong>{bot.name}</strong>
-            </label>
-            <small>{bot.description}</small>
-            <details className="planner-bot-details">
-              <summary>Сценарий работы</summary>
-              <small>{bot.scenario}</small>
-            </details>
+      <details className="planner-bots-disclosure">
+        <summary className="panel-head">
+          <div>
+            <h2>Боты-помощники</h2>
+            <p>
+              Боты проверяют локальный план и связанные карточки при запущенном
+              приложении. Таймер по статусу Kaiten запускается локально; изменение
+              карточек и отправка времени в Kaiten выполняются отдельно вручную.
+            </p>
           </div>
-        ))}
-      </div>
-      <div className="planner-bot-options">
-        <label>
-          Напомнить о переходе за
-          <select
-            value={settings.switchLeadMinutes}
-            onChange={(event) =>
-              update({ switchLeadMinutes: Number(event.target.value) })
-            }
-          >
-            <option value={1}>1 мин</option>
-            <option value={5}>5 мин</option>
-            <option value={10}>10 мин</option>
-            <option value={15}>15 мин</option>
-          </select>
-        </label>
-        <label>
-          Напоминать о сроке за
-          <select
-            value={settings.deadlineLeadDays ?? 1}
-            onChange={(event) =>
-              update({ deadlineLeadDays: Number(event.target.value) })
-            }
-          >
-            <option value={0}>в день срока</option>
-            <option value={1}>за 1 день</option>
-            <option value={3}>за 3 дня</option>
-            <option value={7}>за неделю</option>
-          </select>
-        </label>
-        <label>
-          Предупреждать о перерасходе после
-          <select
-            value={settings.overrunPercent}
-            onChange={(event) =>
-              update({ overrunPercent: Number(event.target.value) })
-            }
-          >
-            <option value={0}>оценки</option>
-            <option value={10}>+10%</option>
-            <option value={20}>+20%</option>
-            <option value={30}>+30%</option>
-            <option value={50}>+50%</option>
-          </select>
-        </label>
-      </div>
-      {runs.length > 0 && (
-        <div className="planner-bot-history">
-          <strong>Последние действия</strong>
-          {runs.map((run) => (
-            <small key={run.key}>
-              {new Date(run.time).toLocaleString("ru-RU", {
-                day: "numeric",
-                month: "short",
-                hour: "2-digit",
-                minute: "2-digit",
-              })}{" "}
-              · {run.message}
-            </small>
-          ))}
+        </summary>
+        <div className="planner-bots-content">
+          <div className="planner-bot-grid">
+            {labels.map((bot) => (
+              <div className="planner-bot-card" key={bot.id}>
+                <label className="planner-bot-toggle">
+                  <input
+                    type="checkbox"
+                    checked={settings.enabled[bot.id]}
+                    onChange={(event) =>
+                      updateEnabled(bot.id, event.target.checked)
+                    }
+                  />
+                  <strong>{bot.name}</strong>
+                </label>
+                <small>{bot.description}</small>
+                <details className="planner-bot-details">
+                  <summary>Сценарий работы</summary>
+                  <small>{bot.scenario}</small>
+                </details>
+              </div>
+            ))}
+          </div>
+          <div className="planner-bot-options">
+            <label>
+              Напомнить о переходе за
+              <select
+                value={settings.switchLeadMinutes}
+                onChange={(event) =>
+                  update({ switchLeadMinutes: Number(event.target.value) })
+                }
+              >
+                <option value={1}>1 мин</option>
+                <option value={5}>5 мин</option>
+                <option value={10}>10 мин</option>
+                <option value={15}>15 мин</option>
+              </select>
+            </label>
+            <label>
+              Напоминать о сроке за
+              <select
+                value={settings.deadlineLeadDays ?? 1}
+                onChange={(event) =>
+                  update({ deadlineLeadDays: Number(event.target.value) })
+                }
+              >
+                <option value={0}>в день срока</option>
+                <option value={1}>за 1 день</option>
+                <option value={3}>за 3 дня</option>
+                <option value={7}>за неделю</option>
+              </select>
+            </label>
+            <label>
+              Предупреждать о перерасходе после
+              <select
+                value={settings.overrunPercent}
+                onChange={(event) =>
+                  update({ overrunPercent: Number(event.target.value) })
+                }
+              >
+                <option value={0}>оценки</option>
+                <option value={10}>+10%</option>
+                <option value={20}>+20%</option>
+                <option value={30}>+30%</option>
+                <option value={50}>+50%</option>
+              </select>
+            </label>
+          </div>
+          {runs.length > 0 && (
+            <div className="planner-bot-history">
+              <strong>Последние действия</strong>
+              {runs.map((run) => (
+                <small key={run.key}>
+                  <strong>
+                    {labels.find((bot) => bot.id === run.botId)?.name ?? "Бот"}:
+                  </strong>{" "}
+                  {new Date(run.time).toLocaleString("ru-RU", {
+                    day: "numeric",
+                    month: "short",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}{" "}
+                  · {run.message}
+                </small>
+              ))}
+            </div>
+          )}
         </div>
-      )}
+      </details>
     </section>
   );
 }

@@ -236,6 +236,7 @@ function App() {
   const [reportWork, setReportWork] = useState("");
   const [reportIssues, setReportIssues] = useState("");
   const [reportResult, setReportResult] = useState("");
+  const [reportAiStatus, setReportAiStatus] = useState("");
   const [aiEndpointDraft, setAiEndpointDraft] = useState("https://llm-ai.inventive.ru/v1/chat/completions");
   const [aiModelDraft, setAiModelDraft] = useState("local-llm-low");
   const [aiTokenDraft, setAiTokenDraft] = useState("");
@@ -415,6 +416,7 @@ function App() {
   async function polishTaskReport() {
     if (!account || !reportTask || !reportRequest.trim() || !reportWork.trim() || !reportIssues.trim() || !reportResult.trim()) return;
     setBusy(true);
+    setReportAiStatus("ИИ обрабатывает отчёт…");
     try {
       const source = [
         "Отчёт о выполненной работе",
@@ -430,7 +432,7 @@ function App() {
         [],
         [],
       );
-      if (!result.trim()) throw new Error("ИИ вернул пустой текст.");
+      if (typeof result !== "string" || !result.trim()) throw new Error("ИИ вернул пустой текст.");
       const jsonText = result.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
       const improved = JSON.parse(jsonText) as Partial<Record<"request" | "work" | "issues" | "result", unknown>>;
       if ([improved.request, improved.work, improved.issues, improved.result].some((value) => typeof value !== "string" || !value.trim())) {
@@ -440,9 +442,9 @@ function App() {
       setReportWork((improved.work as string).trim());
       setReportIssues((improved.issues as string).trim());
       setReportResult((improved.result as string).trim());
-      setStatus("Черновик отчёта улучшен ИИ. Проверьте текст перед отправкой.");
+      setReportAiStatus("Черновик улучшен. Проверьте текст перед отправкой.");
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Не удалось улучшить отчёт с помощью ИИ.");
+      setReportAiStatus(error instanceof Error ? error.message : "Не удалось улучшить отчёт с помощью ИИ.");
     } finally {
       setBusy(false);
     }
@@ -660,11 +662,11 @@ function App() {
       try {
         const auth = await secret(id, "kaiten");
         if (!auth) throw new Error("Повторно подключите Kaiten в настройках.");
-        await kaiten.updateCard(account, auth, cardId, {
+        const updatedCard = await kaiten.updateCard(account, auth, cardId, {
           board_id: task.boardId,
           column_id: nextColumn.id,
         });
-        await refreshKaiten();
+        await db.cards.put(updatedCard);
       } catch (error) {
         setStatus(error instanceof Error ? error.message : "Не удалось изменить статус в Kaiten.");
         return;
@@ -1416,6 +1418,7 @@ function App() {
                             disabled={busy}
                             onClick={() => {
                               setReportTask(task);
+                              setReportAiStatus("");
                               setReportRequest("");
                               setReportWork("");
                               setReportIssues("");
@@ -1503,6 +1506,7 @@ function App() {
                     <strong>Предпросмотр комментария</strong>
                     <pre>{reportText}</pre>
                   </div>
+                  {reportAiStatus && <p className="planner-report-ai-status" role="status">{reportAiStatus}</p>}
                   <div className="planner-form-actions">
                     <button type="button" disabled={busy || !reportRequest.trim() || !reportWork.trim() || !reportIssues.trim() || !reportResult.trim() || account?.ai.provider === "local"} onClick={() => void polishTaskReport()} title={account?.ai.provider === "local" ? "Для редактирования выберите настроенный AI-провайдер" : undefined}>
                       <Sparkles size={15} /> {busy ? "Обрабатываю…" : "Улучшить с ИИ"}

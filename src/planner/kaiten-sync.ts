@@ -43,11 +43,10 @@ function returnColumn(
 }
 
 async function credentials(accountId: string) {
-  const [account, token] = await Promise.all([
-    db.accounts.get(accountId),
-    secret(accountId, "kaiten"),
-  ]);
-  if (!account?.kaiten || !token) return undefined;
+  const account = await db.accounts.get(accountId);
+  if (!account?.kaiten) return undefined;
+  const token = await secret(accountId, "kaiten");
+  if (!token) return undefined;
   return { account, token };
 }
 
