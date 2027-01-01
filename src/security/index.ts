@@ -12,13 +12,13 @@ const legacyTelemostKeys = (id: string) => [
 ];
 const encoder = new TextEncoder();
 
-async function seal(record: RememberedAuthorization, token: string) {
+async function seal(record: RememberedAuthorization, kind: SecretKind, token: string) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const cipher = await crypto.subtle.encrypt(
     {
       name: "AES-GCM",
       iv,
-      additionalData: encoder.encode(slot(record.accountId, "kaiten")),
+      additionalData: encoder.encode(slot(record.accountId, kind)),
     },
     record.key,
     encoder.encode(JSON.stringify({ token })),
@@ -27,80 +27,91 @@ async function seal(record: RememberedAuthorization, token: string) {
 }
 async function unseal(
   record: RememberedAuthorization,
+  kind: SecretKind,
 ): Promise<Authorization | undefined> {
-  if (!record.kaiten) return undefined;
+  const encrypted = record[kind];
+  if (!encrypted) return undefined;
   const plain = await crypto.subtle.decrypt(
     {
       name: "AES-GCM",
-      iv: record.kaiten.iv,
-      additionalData: encoder.encode(slot(record.accountId, "kaiten")),
+      iv: encrypted.iv,
+      additionalData: encoder.encode(slot(record.accountId, kind)),
     },
     record.key,
-    record.kaiten.cipher,
+    encrypted.cipher,
   );
   return JSON.parse(new TextDecoder().decode(plain)) as Authorization;
 }
 export async function secret(id: string, kind: SecretKind) {
   const key = slot(id, kind);
-  if (kind === "ai")
-    return (await platformStorage.session.get(key))[key] as string | undefined;
   const record = await db.rememberedAuth.get(id);
-  if (record?.kaiten) return (await unseal(record))?.token;
+  if (record?.[kind]) return (await unseal(record, kind))?.token;
   return (await platformStorage.session.get(key))[key] as string | undefined;
 }
 export async function setSecret(id: string, kind: SecretKind, value: string) {
   const key = slot(id, kind);
-  if (kind === "ai") {
-    await platformStorage.session.set({ [key]: value });
+  if (kind === "kaiten") {
+    await db.transaction("rw", db.rememberedAuth, async () => {
+      const record = await db.rememberedAuth.get(id);
+      if (record) {
+        record.kaiten = await Dexie.waitFor(seal(record, kind, value));
+        await db.rememberedAuth.put(record);
+      }
+      await Dexie.waitFor(platformStorage.session.set({ [key]: value }));
+    });
     return;
   }
   await db.transaction("rw", db.rememberedAuth, async () => {
-    const record = await db.rememberedAuth.get(id);
-    if (record) {
-      record.kaiten = await Dexie.waitFor(seal(record, value));
-      await db.rememberedAuth.put(record);
+    let record = await db.rememberedAuth.get(id);
+    if (!record) {
+      const cryptoKey = await Dexie.waitFor(
+        crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]),
+      );
+      record = { accountId: id, key: cryptoKey };
     }
+    record[kind] = await Dexie.waitFor(seal(record, kind, value));
+    await db.rememberedAuth.put(record);
     await Dexie.waitFor(platformStorage.session.set({ [key]: value }));
   });
 }
 export async function setRememberAuthorization(id: string, enabled: boolean) {
   await db.transaction("rw", db.rememberedAuth, async () => {
     const existing = await db.rememberedAuth.get(id);
-    if (enabled === !!existing) return;
+    if (enabled === !!existing?.kaiten) return;
     if (enabled) {
-      const key = await Dexie.waitFor(
+      const key = existing?.key ?? await Dexie.waitFor(
         crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
           "encrypt",
           "decrypt",
         ]),
       );
-      const record: RememberedAuthorization = { accountId: id, key };
+      const record: RememberedAuthorization = existing ?? { accountId: id, key };
+      record.key = key;
       const tokenKey = slot(id, "kaiten");
       const token = (await platformStorage.session.get(tokenKey))[tokenKey];
       if (typeof token === "string")
-        record.kaiten = await Dexie.waitFor(seal(record, token));
+        record.kaiten = await Dexie.waitFor(seal(record, "kaiten", token));
       await db.rememberedAuth.put(record);
     } else if (existing) {
-      const authorization = await Dexie.waitFor(unseal(existing));
+      const authorization = await Dexie.waitFor(unseal(existing, "kaiten"));
       if (authorization)
         await Dexie.waitFor(
           platformStorage.session.set({
             [slot(id, "kaiten")]: authorization.token,
           }),
         );
-      await db.rememberedAuth.delete(id);
+      delete existing.kaiten;
+      if (existing.ai) await db.rememberedAuth.put(existing);
+      else await db.rememberedAuth.delete(id);
     }
   });
 }
 export async function clearServiceSecret(id: string, kind: "kaiten" | "ai") {
-  if (kind === "ai") {
-    await platformStorage.session.remove(slot(id, kind));
-    return;
-  }
   const record = await db.rememberedAuth.get(id);
   if (record) {
-    delete record.kaiten;
-    await db.rememberedAuth.put(record);
+    delete record[kind];
+    if (record.ai || record.kaiten) await db.rememberedAuth.put(record);
+    else await db.rememberedAuth.delete(id);
   }
   await platformStorage.session.remove(slot(id, kind));
 }

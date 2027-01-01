@@ -19,6 +19,7 @@ export interface RememberedAuthorization {
   accountId: string;
   key: CryptoKey;
   kaiten?: EncryptedAuthorization;
+  ai?: EncryptedAuthorization;
 }
 class Database extends Dexie {
   accounts!: Table<Account, string>;
