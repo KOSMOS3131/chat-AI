@@ -84,6 +84,10 @@ const plannerTaskTitle = (task: PlannerTask) => {
 function App() {
   const [page, setPage] = useState<Page>("home");
   const [kaitenCardView, setKaitenCardView] = useState<"assigned" | "requester">("assigned");
+  const [kaitenBoardFilter, setKaitenBoardFilter] = useState("all");
+  const [kaitenTextFilter, setKaitenTextFilter] = useState("");
+  const [kaitenStatusFilter, setKaitenStatusFilter] = useState("active");
+  const [kaitenFilterSaved, setKaitenFilterSaved] = useState(false);
   useEffect(() => {
     document.documentElement.dataset.theme =
       localStorage.getItem("theme") || "light";
@@ -126,6 +130,33 @@ function App() {
           : Promise.resolve([] as Board[]),
       [id],
     ) || [];
+  useEffect(() => {
+    if (!id) return;
+    const saved = localStorage.getItem(`kaiten-list-filter:${id}`);
+    if (saved) {
+      try {
+        const filter = JSON.parse(saved) as {
+          boardId?: string;
+          text?: string;
+          status?: string;
+        };
+        setKaitenBoardFilter(filter.boardId || "all");
+        setKaitenTextFilter(filter.text || "");
+        setKaitenStatusFilter(filter.status || "active");
+        setKaitenFilterSaved(true);
+        return;
+      } catch {
+        localStorage.removeItem(`kaiten-list-filter:${id}`);
+      }
+    }
+    const administration = boards.find((board) =>
+      board.name.trim().toLocaleLowerCase("ru").includes("администрирование"),
+    );
+    setKaitenBoardFilter(administration ? String(administration.id) : "all");
+    setKaitenTextFilter("");
+    setKaitenStatusFilter("active");
+    setKaitenFilterSaved(false);
+  }, [id, boards]);
   const cards =
     useLiveQuery(
       () =>
@@ -762,6 +793,24 @@ function App() {
       ? applicantCardIds.has(card.id)
       : !applicantCardIds.has(card.id),
   );
+  const filteredKaitenListCards = kaitenListCards.filter((card) => {
+    if (kaitenCardView !== "assigned") return true;
+    if (
+      kaitenBoardFilter !== "all" &&
+      String(card.boardId) !== kaitenBoardFilter
+    )
+      return false;
+    if (kaitenStatusFilter === "active" && card.done) return false;
+    if (kaitenStatusFilter === "done" && !card.done) return false;
+    if (kaitenStatusFilter === "blocked" && !card.blocked) return false;
+    if (
+      kaitenStatusFilter === "overdue" &&
+      (!card.due || Date.parse(card.due) >= Date.now())
+    )
+      return false;
+    const query = kaitenTextFilter.trim().toLocaleLowerCase("ru");
+    return !query || card.title.toLocaleLowerCase("ru").includes(query);
+  });
   const overdueCards = visibleCards.filter(
     (card) => !card.done && !!card.due && Date.parse(card.due) < Date.now(),
   );
@@ -1002,8 +1051,78 @@ function App() {
                   Я заявитель ({applicantCards.length})
                 </button>
               </div>
-              {kaitenListCards
-                .filter((card) => !card.done)
+              {kaitenCardView === "assigned" && (
+                <div className="kaiten-list-filters">
+                  <label>
+                    Доска
+                    <select
+                      value={kaitenBoardFilter}
+                      onChange={(event) => {
+                        setKaitenBoardFilter(event.target.value);
+                        setKaitenFilterSaved(false);
+                      }}
+                    >
+                      <option value="all">Все доски</option>
+                      {boards.map((board) => (
+                        <option key={board.id} value={String(board.id)}>
+                          {board.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Статус
+                    <select
+                      value={kaitenStatusFilter}
+                      onChange={(event) => {
+                        setKaitenStatusFilter(event.target.value);
+                        setKaitenFilterSaved(false);
+                      }}
+                    >
+                      <option value="active">Активные</option>
+                      <option value="done">Завершённые</option>
+                      <option value="blocked">Заблокированные</option>
+                      <option value="overdue">Просроченные</option>
+                      <option value="all">Любой статус</option>
+                    </select>
+                  </label>
+                  <label className="kaiten-filter-search">
+                    Поиск
+                    <input
+                      value={kaitenTextFilter}
+                      onChange={(event) => {
+                        setKaitenTextFilter(event.target.value);
+                        setKaitenFilterSaved(false);
+                      }}
+                      placeholder="Название карточки"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => {
+                      if (id)
+                        localStorage.setItem(
+                          `kaiten-list-filter:${id}`,
+                          JSON.stringify({
+                            boardId: kaitenBoardFilter,
+                            text: kaitenTextFilter,
+                            status: kaitenStatusFilter,
+                          }),
+                        );
+                      setKaitenFilterSaved(true);
+                    }}
+                  >
+                    {kaitenFilterSaved ? "Фильтр сохранён" : "Сохранить фильтр"}
+                  </button>
+                </div>
+              )}
+              {filteredKaitenListCards
+                .filter((card) =>
+                  kaitenCardView === "requester"
+                    ? !card.done
+                    : kaitenStatusFilter !== "active" || !card.done,
+                )
                 .map((card) => (
                   <div className="task kaiten-task" key={card.key}>
                     <span
@@ -1075,7 +1194,11 @@ function App() {
                     </button>
                   </div>
                 ))}
-              {kaitenListCards.filter((card) => !card.done).length === 0 && (
+              {filteredKaitenListCards.filter((card) =>
+                kaitenCardView === "requester"
+                  ? !card.done
+                  : kaitenStatusFilter !== "active" || !card.done,
+              ).length === 0 && (
                 <div className="empty">
                   {kaitenCardView === "requester"
                     ? "Нет активных заявок, где вы указаны заявителем."
