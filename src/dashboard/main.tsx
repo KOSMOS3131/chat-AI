@@ -53,11 +53,12 @@ import { runPlannerBots } from "../planner/bots";
 import { startPlannerTimer, stopPlannerTimer } from "../planner/kaiten-sync";
 import "./style.css";
 
-type Page = "home" | "kaiten" | "planner" | "settings";
+type Page = "home" | "kaiten" | "planner" | "reports" | "settings";
 const pages: [Page, string, typeof House][] = [
   ["home", "Главная", House],
   ["kaiten", "Kaiten", ListTodo],
   ["planner", "Планировщик", CalendarDays],
+  ["reports", "Отчёты", FileText],
   ["settings", "Подключение", Settings],
 ];
 const dayKey = (date: Date) =>
@@ -1245,60 +1246,6 @@ function App() {
               </form>
               </div>
               <section className="panel">
-                {(() => {
-                  const today = dayKey(new Date());
-                  const completedToday = tasks.filter(
-                    (task) =>
-                      task.completedAt &&
-                      dayKey(new Date(task.completedAt)) === today,
-                  );
-                  const remaining = activeTasks;
-                  const plannedToday = remaining.filter(
-                    (task) => task.due === today,
-                  );
-                  return (
-                    <section className="planner-day-summary" aria-label="Сводка за сегодня">
-                      <div className="planner-day-summary-head">
-                        <div>
-                          <h2>Сегодня</h2>
-                          <p>Что сделано и что ещё запланировано</p>
-                        </div>
-                        {plannedToday.length > 0 && (
-                          <button
-                            onClick={() =>
-                              void Promise.all(
-                                plannedToday.map(moveTaskToTomorrow),
-                              )
-                            }
-                          >
-                            Перенести всё на завтра
-                          </button>
-                        )}
-                      </div>
-                      <div className="planner-day-summary-stats">
-                        <div><strong>{completedToday.length}</strong><span>Сделано сегодня</span></div>
-                        <div><strong>{remaining.length}</strong><span>Осталось всего</span></div>
-                        <div><strong>{plannedToday.length}</strong><span>Запланировано на сегодня</span></div>
-                      </div>
-                      {plannedToday.length > 0 ? (
-                        <ul className="planner-day-summary-list">
-                          {plannedToday.map((task) => (
-                            <li key={task.key}>
-                              <span>{plannerTaskTitle(task)}</span>
-                              <button onClick={() => void moveTaskToTomorrow(task)}>
-                                На завтра
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <p className="planner-day-summary-note">
-                          На сегодня незавершённых задач нет.
-                        </p>
-                      )}
-                    </section>
-                  );
-                })()}
                 <div className="panel-head">
                   <div>
                     <h2>Задачи</h2>
@@ -1520,6 +1467,62 @@ function App() {
               </div>
             )}
             </>
+          )}
+          {page === "reports" && (
+            <section className="panel">
+              {(() => {
+                const today = dayKey(new Date());
+                const completedToday = tasks.filter(
+                  (task) => task.completedAt && dayKey(new Date(task.completedAt)) === today,
+                );
+                const remaining = activeTasks;
+                const plannedToday = remaining.filter((task) => task.due === today);
+                return (
+                  <section className="planner-day-summary" aria-label="Сводка за сегодня">
+                    <div className="planner-day-summary-head">
+                      <div>
+                        <h2>Сводка за сегодня</h2>
+                        <p>Что сделано и что ещё запланировано</p>
+                      </div>
+                      {plannedToday.length > 0 && (
+                        <button
+                          onClick={() =>
+                            void Promise.all(plannedToday.map(moveTaskToTomorrow))
+                          }
+                        >
+                          Перенести всё на завтра
+                        </button>
+                      )}
+                    </div>
+                    <div className="planner-day-summary-stats">
+                      <div><strong>{completedToday.length}</strong><span>Сделано сегодня</span></div>
+                      <div><strong>{remaining.length}</strong><span>Осталось всего</span></div>
+                      <div><strong>{plannedToday.length}</strong><span>Запланировано на сегодня</span></div>
+                      <div><strong>{formatTime(trackedToday)}</strong><span>Учтено времени сегодня</span></div>
+                    </div>
+                    <h3>Выполненные задачи</h3>
+                    {completedToday.length > 0 ? (
+                      <ul className="planner-day-summary-list">
+                        {completedToday.map((task) => <li key={task.key}><span>{plannerTaskTitle(task)}</span></li>)}
+                      </ul>
+                    ) : <p className="planner-day-summary-note">Сегодня пока нет выполненных задач.</p>}
+                    <h3>Запланировано на сегодня</h3>
+                    {plannedToday.length > 0 ? (
+                      <ul className="planner-day-summary-list">
+                        {plannedToday.map((task) => (
+                          <li key={task.key}>
+                            <span>{plannerTaskTitle(task)}</span>
+                            <button onClick={() => void moveTaskToTomorrow(task)}>
+                              На завтра
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : <p className="planner-day-summary-note">На сегодня незавершённых задач нет.</p>}
+                  </section>
+                );
+              })()}
+            </section>
           )}
           {page === "settings" && (
             <div className="settings-grid">

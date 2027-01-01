@@ -1,3 +1,7 @@
+# 0.1.78
+
+- Add a dedicated Reports section with today's completed and planned tasks and tracked time.
+
 # 0.1.76
 
 - Improve planner bot timing across profile time zones and local workdays.
