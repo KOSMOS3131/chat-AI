@@ -1016,7 +1016,7 @@ function App() {
       localStorage.getItem(promptKey) === "started"
     )
       return;
-    const todayTasks = tasks
+    const todayTasks = plannerTasks
       .filter((task) => !task.completedAt && !task.excludedFromPlanner)
       .filter((task) => {
         const plannedDate = task.plannedStartAt
@@ -1025,12 +1025,13 @@ function App() {
         return plannedDate === date || task.due === date;
       })
       .sort((a, b) => (a.plannedStartAt || 0) - (b.plannedStartAt || 0));
-    setWorkdayCandidateKeys(
-      tasks.filter((task) => !task.completedAt && !task.excludedFromPlanner).map((task) => task.key),
-    );
+    const remainingTasks = plannerTasks
+      .filter((task) => !task.completedAt && !task.excludedFromPlanner)
+      .filter((task) => !todayTasks.some((todayTask) => todayTask.key === task.key));
+    setWorkdayCandidateKeys([...todayTasks, ...remainingTasks].map((task) => task.key));
     setWorkdayTaskKeys(todayTasks.map((task) => task.key));
     setWorkdayStartDate(date);
-  }, [account?.id, account?.profile.schedule, account?.profile.timezone, account?.profile.workdays, tasks, taskQuery, now, workdayStartDate, workdayDeferredDate, activeWorkday]);
+  }, [account?.id, account?.profile.schedule, account?.profile.timezone, account?.profile.workdays, tasks, cards, taskQuery, now, workdayStartDate, workdayDeferredDate, activeWorkday]);
   const nextWorkdayTaskIndex = activeWorkday
     ? activeWorkday.taskKeys.findIndex(
         (taskKey, index) =>
@@ -1347,6 +1348,26 @@ function App() {
     }
   }
 
+  function openWorkdayStart() {
+    if (!account) return;
+    const date = accountLocalDate;
+    const todayTasks = plannerTasks
+      .filter((task) => !task.completedAt)
+      .filter((task) => {
+        const plannedDate = task.plannedStartAt
+          ? dayKey(dateInTimezone(task.plannedStartAt, account.profile.timezone))
+          : "";
+        return plannedDate === date || task.due === date;
+      })
+      .sort((a, b) => (a.plannedStartAt || 0) - (b.plannedStartAt || 0));
+    const remainingTasks = plannerTasks
+      .filter((task) => !task.completedAt)
+      .filter((task) => !todayTasks.some((todayTask) => todayTask.key === task.key));
+    setWorkdayCandidateKeys([...todayTasks, ...remainingTasks].map((task) => task.key));
+    setWorkdayTaskKeys(todayTasks.map((task) => task.key));
+    setWorkdayStartDate(date);
+  }
+
   function deferWorkdayStart() {
     if (!account || !workdayStartDate) return;
     setWorkdayDeferredDate(workdayStartDate);
@@ -1467,6 +1488,30 @@ function App() {
                 <Plus size={16} /> Создать задачу
               </button>
             </div>
+            <section className="panel workday-home-panel">
+              <div className="workday-home-copy">
+                <span className="home-create-kicker">Планировщик · {accountLocalNow.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}</span>
+                {activeWorkday ? (
+                  <>
+                    <h2>Рабочий день идёт</h2>
+                    <p>{currentWorkdayTask ? `Сейчас: ${plannerTaskTitle(currentWorkdayTask)}` : "План на сегодня завершён"}</p>
+                  </>
+                ) : (
+                  <>
+                    <h2>План на сегодня</h2>
+                    <p>{activeTasks.length ? `${activeTasks.length} активных задач в планировщике. Выберите, чем заняться сегодня.` : "Добавьте задачи в планировщик, чтобы составить план дня."}</p>
+                  </>
+                )}
+              </div>
+              {activeWorkday ? (
+                <div className="workday-home-status">
+                  <strong>{formatTime(workdayTrackedMs)}</strong>
+                  <small>учтено сегодня</small>
+                </div>
+              ) : (
+                <button className="primary" disabled={!activeTasks.length} onClick={openWorkdayStart}>Составить план дня</button>
+              )}
+            </section>
             <div className="dashboard-grid">
               <section className="panel">
                 <div className="panel-head">

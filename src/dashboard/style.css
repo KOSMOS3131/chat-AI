@@ -439,6 +439,37 @@ header {
   justify-content: flex-end;
   margin-bottom: 12px;
 }
+.workday-home-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px 20px;
+  margin-bottom: 18px;
+}
+.workday-home-copy {
+  min-width: 0;
+}
+.workday-home-copy h2 {
+  margin: 5px 0;
+  font-size: 18px;
+}
+.workday-home-copy p {
+  margin: 0;
+  color: var(--muted);
+}
+.workday-home-status {
+  display: grid;
+  flex: 0 0 auto;
+  text-align: right;
+  gap: 3px;
+}
+.workday-home-status strong {
+  font-size: 20px;
+}
+.workday-home-status small {
+  color: var(--muted);
+}
 .panel {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -2033,6 +2064,13 @@ body[data-mode="options"] .compact .settings-grid {
   }
 }
 @media (max-width: 720px) {
+  .workday-home-panel {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .workday-home-status {
+    text-align: left;
+  }
   .planner-bot-grid {
     grid-template-columns: 1fr;
   }

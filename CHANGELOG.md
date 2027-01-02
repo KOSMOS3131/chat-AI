@@ -1,3 +1,8 @@
+# 0.1.85
+
+- Add a home dashboard panel to start and track the workday plan.
+- Prioritize today's planner tasks in the workday start dialog.
+
 # 0.1.83
 
 - Add a prominent Create Task button to the home dashboard.
