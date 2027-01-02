@@ -1,3 +1,7 @@
+# 0.1.86
+
+- Add a Kaiten action to move a linked task into work and start its timer.
+
 # 0.1.85
 
 - Add a home dashboard panel to start and track the workday plan.

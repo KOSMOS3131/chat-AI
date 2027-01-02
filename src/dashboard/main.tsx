@@ -734,6 +734,30 @@ function App() {
     }
   }
 
+  async function takePlannerTaskInWork(task: PlannerTask) {
+    const active = await db.plannerTimeEntries
+      .where("accountId")
+      .equals(id)
+      .filter((entry) => entry.source === "timer" && !entry.endedAt)
+      .toArray();
+    if (active.some((entry) => entry.taskKey !== task.key)) {
+      const accepted = await confirmAction(
+        "Сейчас запущен таймер другой задачи. Остановить его и взять эту задачу в работу?",
+      );
+      if (!accepted) return;
+    }
+    setBusy(true);
+    try {
+      await startPlannerTimer(id, task.key);
+      await refreshKaiten();
+      setStatus(`Задача «${task.title}» переведена в работу, таймер запущен.`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Не удалось взять задачу в работу.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function openHomeCreate() {
     if (!account?.kaiten || boards.length === 0) {
       setStatus("Подключите Kaiten и обновите список досок перед созданием задачи.");
@@ -2195,6 +2219,16 @@ function App() {
                             >
                               Открыть в Kaiten <ExternalLink size={12} />
                             </a>
+                          )}
+                          {!task.completedAt && card?.state === 1 && account?.kaiten && runningTimer?.taskKey !== task.key && (
+                            <button
+                              type="button"
+                              className="primary planner-take-work"
+                              disabled={busy}
+                              onClick={() => void takePlannerTaskInWork(task)}
+                            >
+                              Взять в работу
+                            </button>
                           )}
                           <PlannerTimeTracker
                             accountId={id}
