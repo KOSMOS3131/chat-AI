@@ -68,6 +68,20 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+#[tauri::command]
+fn set_task_prompt_visible(app: AppHandle, visible: bool) {
+    if let Some(window) = app.get_webview_window("main") {
+        if visible {
+            let _ = window.set_always_on_top(true);
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        } else {
+            let _ = window.set_always_on_top(false);
+        }
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -146,7 +160,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![set_timer_status])
+        .invoke_handler(tauri::generate_handler![set_timer_status, set_task_prompt_visible])
         .run(tauri::generate_context!())
         .expect("error while running AI Chat Manager");
 }

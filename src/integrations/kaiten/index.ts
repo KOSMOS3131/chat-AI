@@ -352,11 +352,23 @@ export async function deleteTimeLog(
     { method: "DELETE" },
   );
 }
+export interface KaitenComment {
+  id: number;
+  text: string;
+  author_name?: string | null;
+  created?: string | null;
+}
 export async function comments(a: Account, t: string, id: number) {
-  return request<{ id: number; text: string }[]>(
-    base(a) + "/cards/" + id + "/comments",
-    t,
-  );
+  const result: KaitenComment[] = [];
+  const limit = 100;
+  for (let offset = 0; ; offset += limit) {
+    const page = await request<KaitenComment[]>(
+      base(a) + `/cards/${id}/comments?limit=${limit}&offset=${offset}`,
+      t,
+    );
+    result.push(...page);
+    if (page.length < limit) return result;
+  }
 }
 export async function addComment(
   a: Account,

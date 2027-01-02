@@ -65,6 +65,8 @@ export interface Chat {
 export interface AIConfig {
   provider: string;
   endpoint: string;
+  /** Origin approved for the saved provider key. Stored with account settings so updates preserve it. */
+  boundOrigin?: string;
   model: string;
   temperature: number;
   maxTokens: number;

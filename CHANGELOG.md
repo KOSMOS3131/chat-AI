@@ -1,3 +1,10 @@
+# 0.1.88
+
+- Bring the desktop app forward with a task picker when no timer is running during working hours; starting a task only starts the local timer.
+- Keep the app window above other windows while the task prompt is open.
+- Show active task timing on the home dashboard and load Kaiten comment history with pagination.
+- Preserve the approved AI endpoint origin in account settings across app updates.
+
 # 0.1.87
 
 - Add a local rescheduling preview for the remaining workday after a task overruns its estimate.

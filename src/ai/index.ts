@@ -121,9 +121,19 @@ export async function answer(
   const token =
     a.ai.provider === "ollama" ? undefined : await secret(a.id, "ai");
   if (a.ai.provider !== "ollama") {
-    const bound = (await platformStorage.session.get("ai-origin:" + a.id))[
+    const storedBound = (await platformStorage.session.get("ai-origin:" + a.id))[
       "ai-origin:" + a.id
     ];
+    // Session storage is cleared during desktop updates. Keep the approved origin
+    // in the account settings as the durable source, and repopulate the cache.
+    // Older releases kept this binding only in session storage. If that cache
+    // was cleared by an update, the saved endpoint is the configured target.
+    const bound = a.ai.boundOrigin || storedBound || (token ? url.origin : undefined);
+    if (!a.ai.boundOrigin && typeof bound === "string") {
+      await db.accounts.update(a.id, { ai: { ...a.ai, boundOrigin: bound } });
+    }
+    if (typeof bound === "string" && typeof storedBound !== "string")
+      await platformStorage.session.set({ ["ai-origin:" + a.id]: bound });
     if (bound !== new URL(a.ai.endpoint).origin)
       throw Error("Повторно подключите ключ для этого адреса");
   }

@@ -52,6 +52,7 @@ import { PlannerTimeTracker } from "./PlannerTimeTracker";
 import { PlannerBotsPanel } from "../planner/PlannerBotsPanel";
 import { getBotSettings } from "../planner/bot-settings";
 import { runPlannerBots } from "../planner/bots";
+import { notify } from "../notifications";
 import { startPlannerTimer, stopPlannerTimer } from "../planner/kaiten-sync";
 import "./style.css";
 
@@ -314,6 +315,9 @@ function App() {
   const [defaultBoardId, setDefaultBoardId] = useState(0);
   const [boardDefaultsForAccount, setBoardDefaultsForAccount] = useState("");
   const [editingKey, setEditingKey] = useState("");
+  const [cardComments, setCardComments] = useState<kaiten.KaitenComment[]>([]);
+  const [cardCommentsLoading, setCardCommentsLoading] = useState(false);
+  const [cardCommentsError, setCardCommentsError] = useState("");
   const [reportTask, setReportTask] = useState<PlannerTask | null>(null);
   const [reportRequest, setReportRequest] = useState("");
   const [reportWork, setReportWork] = useState("");
@@ -372,6 +376,8 @@ function App() {
   const [workdayStartBusy, setWorkdayStartBusy] = useState(false);
   const [activeWorkday, setActiveWorkday] = useState<ActiveWorkday | null>(null);
   const [workdayCarryKeys, setWorkdayCarryKeys] = useState<string[]>([]);
+  const [idlePromptOpen, setIdlePromptOpen] = useState(false);
+  const [idlePromptBusy, setIdlePromptBusy] = useState(false);
   const [reschedulePreviewOpen, setReschedulePreviewOpen] = useState(false);
   const [rescheduleRows, setRescheduleRows] = useState<RescheduleRow[]>([]);
   const [rescheduleBusy, setRescheduleBusy] = useState(false);
@@ -405,6 +411,34 @@ function App() {
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [editingKey]);
+
+  const editingTask = tasks.find((task) => task.key === editingKey);
+  const editingCardId = editingTask?.createdCardId || editingTask?.kaitenCardId;
+  useEffect(() => {
+    let current = true;
+    setCardComments([]);
+    setCardCommentsError("");
+    if (!editingKey || !editingCardId || !account?.kaiten) {
+      setCardCommentsLoading(false);
+      return () => { current = false; };
+    }
+    setCardCommentsLoading(true);
+    void (async () => {
+      try {
+        const auth = await secret(id, "kaiten");
+        if (!auth) throw new Error("Подключите Kaiten в настройках.");
+        const result = await kaiten.comments(account, auth, editingCardId);
+        if (current) setCardComments(result);
+      } catch (error) {
+        if (current) setCardCommentsError(
+          error instanceof Error ? error.message : "Не удалось загрузить комментарии Kaiten.",
+        );
+      } finally {
+        if (current) setCardCommentsLoading(false);
+      }
+    })();
+    return () => { current = false; };
+  }, [editingKey, editingCardId, id, account?.kaiten]);
 
   useEffect(() => {
     if (!homeCreateOpen) return;
@@ -526,7 +560,7 @@ function App() {
       }
       await platformStorage.session.set({ ["ai-origin:" + account.id]: new URL(url).origin });
       await db.accounts.update(account.id, {
-        ai: { ...account.ai, provider: "openai-compatible", endpoint: url, model, consent: true },
+        ai: { ...account.ai, provider: "openai-compatible", endpoint: url, boundOrigin: new URL(url).origin, model, consent: true },
       });
       setAiTokenDraft("");
       setStatus(`Подключена модель ${model}. Можно улучшить отчёт и проверить черновик.`);
@@ -1025,6 +1059,35 @@ function App() {
   const accountLocalDate = account ? dayKey(accountLocalNow) : "";
   const accountLocalTime = `${String(accountLocalNow.getHours()).padStart(2, "0")}:${String(accountLocalNow.getMinutes()).padStart(2, "0")}`;
   useEffect(() => {
+    if (!account || !taskQuery || runningTimer || workdayStartDate) {
+      setIdlePromptOpen(false);
+      return;
+    }
+    const [start, end] = account.profile.schedule.match(/\d{2}:\d{2}/g) || [];
+    const weekday = accountLocalNow.getDay() || 7;
+    const workdays = account.profile.workdays ?? [1, 2, 3, 4, 5];
+    const inWorkingHours = start && end && (start <= end
+      ? accountLocalTime >= start && accountLocalTime < end
+      : accountLocalTime >= start || accountLocalTime < end);
+    if (!inWorkingHours || !workdays.includes(weekday)) {
+      setIdlePromptOpen(false);
+      return;
+    }
+    const snoozeKey = `planner-no-active-task-snooze:${account.id}`;
+    const notificationKey = `planner-no-active-task-notified:${account.id}`;
+    if (Date.now() < Number(localStorage.getItem(snoozeKey) || 0)) return;
+    setIdlePromptOpen(true);
+    const lastNotified = Number(localStorage.getItem(notificationKey) || 0);
+    if (Date.now() - lastNotified >= 60 * 60_000) {
+      localStorage.setItem(notificationKey, String(Date.now()));
+      void notify(account, `planner-no-active-task:${Math.floor(Date.now() / (60 * 60_000))}`, "Нет задач в работе. Выберите задачу в Планировщике и запустите таймер.");
+    }
+  }, [account?.id, account?.profile.schedule, account?.profile.timezone, account?.profile.workdays, account?.notifications, taskQuery, runningTimer?.key, workdayStartDate, accountLocalTime, accountLocalNow, now]);
+  useEffect(() => {
+    if (!desktop) return;
+    void invoke("set_task_prompt_visible", { visible: idlePromptOpen }).catch(() => undefined);
+  }, [idlePromptOpen]);
+  useEffect(() => {
     if (!account || !accountLocalDate || !taskQuery) {
       setActiveWorkday(null);
       return;
@@ -1478,6 +1541,33 @@ function App() {
     setWorkdayStartDate("");
   }
 
+  function snoozeIdlePrompt() {
+    if (!account) return;
+    localStorage.setItem(
+      `planner-no-active-task-snooze:${account.id}`,
+      String(Date.now() + 30 * 60_000),
+    );
+    setIdlePromptOpen(false);
+  }
+
+  async function startTaskFromIdlePrompt(task: PlannerTask) {
+    if (!account) return;
+    setIdlePromptBusy(true);
+    try {
+      await startPlannerTimer(account.id, task.key, Date.now(), {
+        movePreviousCardBack: false,
+        updateKaitenCard: false,
+        syncToKaiten: false,
+      });
+      setIdlePromptOpen(false);
+      setPage("home");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Не удалось запустить таймер.");
+    } finally {
+      setIdlePromptBusy(false);
+    }
+  }
+
   return (
     <div className="app">
       <aside className="sidebar expanded">
@@ -1653,6 +1743,42 @@ function App() {
                     <span>Учтено сегодня</span>
                   </div>
                 </div>
+              </section>
+              <section className="panel home-running-panel" aria-live="polite">
+                <div className="panel-head">
+                  <div>
+                    <h2>Сейчас идёт время</h2>
+                    <p>Задачи с запущенным таймером</p>
+                  </div>
+                  <Clock3 size={18} aria-hidden="true" />
+                </div>
+                {activeTimers.filter((entry) => entry.accountId === id).length ? (
+                  <div className="home-running-list">
+                    {activeTimers
+                      .filter((entry) => entry.accountId === id)
+                      .map((entry) => {
+                        const task = tasks.find((item) => item.key === entry.taskKey);
+                        if (!task) return null;
+                        const elapsed = Math.max(0, now - entry.startedAt);
+                        return (
+                          <div className="home-running-task" key={entry.key}>
+                            <span className="home-running-indicator" />
+                            <div className="home-running-copy">
+                              <strong>{plannerTaskTitle(task)}</strong>
+                              <small>Запущено в {new Date(entry.startedAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</small>
+                            </div>
+                            <strong className="home-running-elapsed">{formatTime(elapsed)}</strong>
+                          </div>
+                        );
+                      })}
+                  </div>
+                ) : (
+                  <div className="home-running-empty">
+                    <Clock3 size={22} />
+                    <span>Сейчас нет задач с запущенным таймером</span>
+                    <small>Запустите учёт времени в любой задаче планировщика</small>
+                  </div>
+                )}
               </section>
               <section className="panel">
                 <div className="panel-head">
@@ -2152,6 +2278,40 @@ function App() {
                     </select>
                   </label>
                 </div>
+                {editingKey && editingCardId && (
+                  <section className="kaiten-comments" aria-label="История комментариев Kaiten">
+                    <h3>История переписки</h3>
+                    {cardCommentsLoading ? (
+                      <p className="muted">Загружаю комментарии из Kaiten…</p>
+                    ) : cardCommentsError ? (
+                      <p className="kaiten-comments-error" role="status">{cardCommentsError}</p>
+                    ) : cardComments.length === 0 ? (
+                      <p className="muted">Комментариев пока нет.</p>
+                    ) : (
+                      <div className="kaiten-comments-list">
+                        {cardComments.map((comment) => {
+                          const timestamp = comment.created ? Date.parse(comment.created) : NaN;
+                          return (
+                            <article className="kaiten-comment" key={comment.id}>
+                              <header>
+                                <strong>{comment.author_name || "Участник Kaiten"}</strong>
+                                {Number.isFinite(timestamp) && (
+                                  <time dateTime={comment.created || undefined}>
+                                    {new Date(timestamp).toLocaleString("ru-RU", {
+                                      day: "2-digit", month: "2-digit", year: "numeric",
+                                      hour: "2-digit", minute: "2-digit",
+                                    })}
+                                  </time>
+                                )}
+                              </header>
+                              <p>{comment.text}</p>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                )}
                 <div className="planner-form-actions">
                   <button
                     className="primary"
@@ -2792,6 +2952,28 @@ function App() {
                 <div className="workday-modal-actions">
                   <button type="button" onClick={deferWorkdayStart}>Позже</button>
                   <button type="button" className="primary" disabled={!workdayTaskKeys.length || workdayStartBusy} onClick={() => void beginWorkday()}>{workdayStartBusy ? "Запускаю…" : "Начать день и запустить таймер"}</button>
+                </div>
+              </section>
+            </div>
+          )}
+          {idlePromptOpen && account && !runningTimer && !workdayStartDate && (
+            <div className="workday-modal-backdrop">
+              <section className="workday-modal" role="dialog" aria-modal="true" aria-labelledby="idle-task-heading">
+                <span className="home-create-kicker">Планировщик</span>
+                <h2 id="idle-task-heading">Нет задач в работе</h2>
+                <p>Выберите задачу и начните работать по ней. Таймер запустится локально; карточки Kaiten не изменятся.</p>
+                <div className="workday-task-list">
+                  {activeTasks.map((task) => (
+                    <div className="workday-task-row" key={task.key}>
+                      <span><strong>{plannerTaskTitle(task)}</strong><small>{task.plannedStartAt ? `По плану с ${new Date(task.plannedStartAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}` : task.due ? `Срок ${task.due}` : "Без срока"}{task.estimatedMinutes ? ` · оценка ${task.estimatedMinutes} мин` : ""}</small></span>
+                      <button type="button" className="primary" disabled={idlePromptBusy} onClick={() => void startTaskFromIdlePrompt(task)}>Начать</button>
+                    </div>
+                  ))}
+                  {activeTasks.length === 0 && <p className="muted">В планировщике нет активных задач. Откройте его, чтобы добавить задачу.</p>}
+                </div>
+                <div className="workday-modal-actions">
+                  <button type="button" onClick={snoozeIdlePrompt}>Напомнить через 30 минут</button>
+                  <button type="button" className="primary" onClick={() => { setIdlePromptOpen(false); setPage("planner"); }}>Открыть планировщик</button>
                 </div>
               </section>
             </div>
