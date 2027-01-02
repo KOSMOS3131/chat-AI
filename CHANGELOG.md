@@ -1,3 +1,8 @@
+# 0.1.87
+
+- Add a local rescheduling preview for the remaining workday after a task overruns its estimate.
+- Preserve task order, use 45-minute estimates when missing, and flag tasks that do not fit before the workday ends.
+
 # 0.1.86
 
 - Add a Kaiten action to move a linked task into work and start its timer.

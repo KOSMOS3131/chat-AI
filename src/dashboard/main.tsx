@@ -64,6 +64,13 @@ interface ActiveWorkday {
   snoozedUntil?: number;
   endSnoozedUntil?: number;
 }
+interface RescheduleRow {
+  task: PlannerTask;
+  startAt: number;
+  endAt: number;
+  durationMinutes: number;
+  fits: boolean;
+}
 const pages: [Page, string, typeof House][] = [
   ["home", "Главная", House],
   ["kaiten", "Kaiten", ListTodo],
@@ -81,6 +88,20 @@ const dateInTimezone = (time: number, timezone: string) => {
   } catch {
     return new Date(time);
   }
+};
+const timestampInTimezone = (date: string, time: string, timezone: string) => {
+  const [year, month, day] = date.split("-").map(Number);
+  const [hour, minute] = time.split(":").map(Number);
+  const target = Date.UTC(year, month - 1, day, hour, minute);
+  let timestamp = target;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const local = dateInTimezone(timestamp, timezone);
+    timestamp += target - Date.UTC(
+      local.getFullYear(), local.getMonth(), local.getDate(),
+      local.getHours(), local.getMinutes(),
+    );
+  }
+  return timestamp;
 };
 const toDateTimeLocal = (stamp: number) => {
   const date = new Date(stamp);
@@ -351,6 +372,9 @@ function App() {
   const [workdayStartBusy, setWorkdayStartBusy] = useState(false);
   const [activeWorkday, setActiveWorkday] = useState<ActiveWorkday | null>(null);
   const [workdayCarryKeys, setWorkdayCarryKeys] = useState<string[]>([]);
+  const [reschedulePreviewOpen, setReschedulePreviewOpen] = useState(false);
+  const [rescheduleRows, setRescheduleRows] = useState<RescheduleRow[]>([]);
+  const [rescheduleBusy, setRescheduleBusy] = useState(false);
   const desktopUpdate = useDesktopUpdates(busy);
   useEffect(() => {
     setAiEndpointDraft(account?.ai.endpoint || "https://llm-ai.inventive.ru/v1/chat/completions");
@@ -1251,6 +1275,62 @@ function App() {
       ...activeWorkday,
       snoozedUntil: Date.now() + 15 * 60_000,
     });
+  }
+
+  function openReschedulePreview() {
+    snoozeOverrun();
+    if (!account || !activeWorkday) return;
+    const remaining = activeWorkday.taskKeys
+      .slice(activeWorkday.currentIndex + 1)
+      .map((taskKey) => tasks.find((task) => task.key === taskKey))
+      .filter((task): task is PlannerTask => !!task && !task.completedAt);
+    const scheduleTimes = account.profile.schedule.match(/\d{2}:\d{2}/g) || [];
+    const workdayEnd = timestampInTimezone(
+      activeWorkday.date,
+      scheduleTimes[1] || "18:00",
+      account.profile.timezone,
+    );
+    let cursor = Date.now();
+    let hasRoom = cursor < workdayEnd;
+    const proposal = remaining.map((task) => {
+      const durationMinutes = task.estimatedMinutes || 45;
+      const startAt = cursor;
+      const endAt = startAt + durationMinutes * 60_000;
+      const fits = hasRoom && endAt <= workdayEnd;
+      if (fits) cursor = endAt;
+      else hasRoom = false;
+      return { task, startAt, endAt, durationMinutes, fits };
+    });
+    setRescheduleRows(proposal);
+    setReschedulePreviewOpen(true);
+  }
+
+  async function applyReschedule() {
+    if (!activeWorkday || !rescheduleRows.length) return;
+    setRescheduleBusy(true);
+    try {
+      const fittingRows = rescheduleRows.filter((row) => row.fits);
+      await Promise.all(
+        fittingRows.map((row) =>
+          db.plannerTasks.update(row.task.key, {
+            plannedStartAt: row.startAt,
+            updatedAt: Date.now(),
+          }),
+        ),
+      );
+      saveActiveWorkday({
+        ...activeWorkday,
+        snoozedUntil: Date.now() + 15 * 60_000,
+      });
+      setReschedulePreviewOpen(false);
+      setStatus(
+        `Расписание обновлено локально. Перепланировано задач: ${fittingRows.length}; вне рабочего дня: ${rescheduleRows.length - fittingRows.length}.`,
+      );
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Не удалось обновить расписание.");
+    } finally {
+      setRescheduleBusy(false);
+    }
   }
 
   function continueWorkdayAfterSummary() {
@@ -2755,12 +2835,40 @@ function App() {
                 <div className="workday-modal-actions">
                   <button type="button" onClick={skipNextWorkdayTask}>Пропустить следующую</button>
                   <button type="button" onClick={continueCurrentWorkdayTask}>Продолжить текущую · напомнить через 15 мин</button>
+                  {overrunExceeded && <button type="button" onClick={openReschedulePreview}>Перепланировать остаток дня</button>}
                   <button type="button" className="primary" onClick={() => void switchToNextWorkdayTask()}>Переключиться и запустить таймер</button>
                 </div>
               </section>
             </div>
           )}
-          {overrunPromptOpen && !transitionPromptOpen && !endPromptOpen && runningTimer && runningTask && (
+          {reschedulePreviewOpen && (
+            <div className="workday-modal-backdrop">
+              <section className="workday-modal reschedule-modal" role="dialog" aria-modal="true" aria-labelledby="reschedule-heading">
+                <span className="home-create-kicker">Перепланирование дня</span>
+                <h2 id="reschedule-heading">Предлагаю обновить расписание</h2>
+                <p className="muted">Порядок задач сохранён. Расчёт начинается сейчас; задачи без оценки занимают 45 минут.</p>
+                <div className="workday-task-list reschedule-list">
+                  {rescheduleRows.map((row) => (
+                    <div className={`reschedule-row${row.fits ? "" : " is-outside"}`} key={row.task.key}>
+                      <strong>{plannerTaskTitle(row.task)}</strong>
+                      <span>{row.fits
+                        ? `${new Date(row.startAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}–${new Date(row.endAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })} · ${row.durationMinutes} мин`
+                        : `Не помещается до конца рабочего дня · ${row.durationMinutes} мин`}</span>
+                    </div>
+                  ))}
+                  {!rescheduleRows.length && <p className="muted">После текущей задачи больше нет незавершённых задач рабочего плана.</p>}
+                </div>
+                <small className="muted">Будут изменены только локальные времена задач, Kaiten не меняется.</small>
+                <div className="workday-modal-actions">
+                  <button type="button" onClick={() => setReschedulePreviewOpen(false)}>Отмена</button>
+                  <button type="button" className="primary" disabled={!rescheduleRows.some((row) => row.fits) || rescheduleBusy} onClick={() => void applyReschedule()}>
+                    {rescheduleBusy ? "Сохраняю…" : "Применить расписание"}
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
+          {overrunPromptOpen && !reschedulePreviewOpen && !transitionPromptOpen && !endPromptOpen && runningTimer && runningTask && (
             <div
               className="overrun-modal-backdrop"
               onMouseDown={(event) => {
@@ -2796,6 +2904,12 @@ function App() {
                   <button className="primary" type="button" onClick={snoozeOverrun}>
                     Продолжить ещё 30 минут
                   </button>
+                  {activeWorkday && activeWorkday.taskKeys.slice(activeWorkday.currentIndex + 1).some((taskKey) => {
+                    const task = tasks.find((item) => item.key === taskKey);
+                    return task && !task.completedAt;
+                  }) && (
+                    <button type="button" onClick={openReschedulePreview}>Перепланировать остаток дня</button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {

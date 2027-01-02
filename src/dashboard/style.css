@@ -1502,6 +1502,31 @@ header {
 .workday-transition-current {
   color: var(--muted);
 }
+.reschedule-modal {
+  width: min(100%, 680px);
+}
+.reschedule-list {
+  max-height: 48vh;
+}
+.reschedule-row {
+  display: grid;
+  gap: 5px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 9px;
+  background: var(--panel);
+}
+.reschedule-row strong {
+  overflow-wrap: anywhere;
+}
+.reschedule-row span {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.reschedule-row.is-outside {
+  border-left-color: var(--warning, #c58b31);
+}
 .workday-day-stats {
   display: flex;
   gap: 12px;
